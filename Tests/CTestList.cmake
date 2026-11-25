@@ -1049,6 +1049,17 @@ add_test_layout(DogboneAnalytic_loadbalance_sfc DogboneAnalytic_landlayout "remo
                 "plt00020" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "remora.load_balance=sfc remora.load_balance_land_weight=0 remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "${SFC_BOXES_PER_RANK}")
+# Boxes of 48 or 32 by 32 cells: AMReX's cut of the curve gives the two ranks 2 and 4 boxes,
+# the balanced cut 3 and 3, by cell count alone. The answer must not move with them.
+if(REMORA_ENABLE_MPI)
+    set(SFC_CUT_BOXES_PER_RANK "boxes per rank 3 to 3")
+else()
+    set(SFC_CUT_BOXES_PER_RANK "boxes per rank 6 to 6")
+endif()
+set(SFC_CUT_BOXES "amr.max_grid_size_x=48 amr.max_grid_size_y=32")
+add_test_layout(DogboneAnalytic_loadbalance_sfc_cut DogboneAnalytic_landlayout "remora_exec"
+                "plt00020" "chk00020" "remora.load_balance=amrex ${SFC_CUT_BOXES} ${FULL_LAYOUT}"
+                "${SFC_CUT_BOXES} ${FULL_LAYOUT}" "${SFC_CUT_BOXES_PER_RANK}")
 add_test_layout(DogboneAnalytic_drop DogboneAnalytic_landlayout "remora_exec"
                 "plt00020" "chk00020" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
 add_test_layout(DogboneAnalytic_MLdrop DogboneAnalytic_MLlandlayout "remora_exec"

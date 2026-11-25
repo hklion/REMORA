@@ -13,8 +13,11 @@
 #include <AMReX_ParallelReduce.H>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <vector>
 
 using namespace amrex;
@@ -27,6 +30,110 @@ BoxArray slab_boxes (const BoxArray& ba)
         b.setRange(2,0);
     }
     return BoxArray(std::move(bl2d));
+}
+
+/** \brief whether the highest set bit of a is below that of b */
+bool msb_less (std::uint32_t a, std::uint32_t b)
+{
+    return a < b && a < (a ^ b);
+}
+
+/**
+ * Whether cell a comes before cell b on the Morton curve AMReX's SFC mapping orders boxes by
+ * (makeSFCToken in AMReX_DistributionMapping.cpp): the coordinates, shifted by 2^29 to be
+ * nonnegative, with their bits interleaved x, y, z from the lowest. The first differing bit of
+ * that key is the highest differing bit of some coordinate, z before y before x at the same bit.
+ */
+bool morton_less (const IntVect& a, const IntVect& b)
+{
+    constexpr int offset = 1 << 29;
+    std::uint32_t ua[AMREX_SPACEDIM], ub[AMREX_SPACEDIM];
+    int dim = AMREX_SPACEDIM - 1;
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        ua[d] = static_cast<std::uint32_t>(a[d] + offset);
+        ub[d] = static_cast<std::uint32_t>(b[d] + offset);
+    }
+    for (int d = AMREX_SPACEDIM - 2; d >= 0; --d) {
+        if (msb_less(ua[dim] ^ ub[dim], ua[d] ^ ub[d])) { dim = d; }
+    }
+    return ua[dim] < ub[dim];
+}
+
+/**
+ * The remora.load_balance = sfc mapping: the boxes in AMReX's space-filling-curve order, cut
+ * into nprocs consecutive pieces whose heaviest weighs as little as any such cut allows, piece
+ * p going to rank p. Of the cuts that achieve it, each piece takes the share of the rest nearest
+ * an even split. AMReX's own cut walks the curve once and closes a piece as soon as it reaches
+ * the mean weight, taking back its last box whenever the pieces so far exceed the mean; when
+ * boxes differ in size this often leaves the last rank a box or more above the rest.
+ *
+ * @param[in] ba      boxes to distribute
+ * @param[in] wgts    weight of each box
+ * @param[in] nprocs  number of ranks
+ * @return the local rank of each box
+ */
+std::vector<int> sfc_cut (const BoxArray& ba, const std::vector<Long>& wgts, int nprocs)
+{
+    const int N = static_cast<int>(ba.size());
+    std::vector<IntVect> corner(N);
+    for (int n = 0; n < N; ++n) {
+        const Box bx = ba[n];
+        corner[n] = bx.smallEnd();
+    }
+    std::vector<int> order(N);
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&] (int a, int b) {
+        return morton_less(corner[a], corner[b]);
+    });
+    std::vector<Long> pre(N+1, 0);
+    Long wmax = 0;
+    for (int n = 0; n < N; ++n) {
+        pre[n+1] = pre[n] + wgts[order[n]];
+        wmax = std::max(wmax, wgts[order[n]]);
+    }
+
+    // For pieces of at most cap: nxt[j] ends the longest piece starting at box j, and
+    // need[j] is the fewest pieces boxes j to N-1 take (filling each in turn is optimal)
+    std::vector<int> nxt(N+1, N), need(N+1, 0);
+    auto count_pieces = [&] (Long cap) {
+        int e = 0;
+        for (int j = 0; j < N; ++j) {
+            e = std::max(e, j);
+            while (e < N && pre[e+1] - pre[j] <= cap) { ++e; }
+            nxt[j] = e;
+        }
+        for (int j = N-1; j >= 0; --j) { need[j] = 1 + need[nxt[j]]; }
+    };
+    Long lo = wmax, hi = std::max(pre[N], wmax);
+    while (lo < hi) {
+        const Long mid = lo + (hi - lo) / 2;
+        count_pieces(mid);
+        if (need[0] <= nprocs) { hi = mid; } else { lo = mid + 1; }
+    }
+    count_pieces(lo);
+
+    // Piece p ends anywhere from the first box after which the rest still fits into the
+    // remaining pieces to the last box it can hold. While there are at least as many boxes
+    // left as pieces, every piece also takes a box and leaves one for each later piece. The
+    // longest piece that does always qualifies: the boxes after it need at most one piece per
+    // box, and if it is as long as cap allows, one piece fewer than those from j.
+    std::vector<int> rank(N, 0);
+    int j = 0;
+    for (int p = 0; p < nprocs; ++p) {
+        const int later = nprocs - p - 1;
+        const bool each_a_box = N - j > later;
+        int e = each_a_box ? j + 1 : j;
+        while (need[e] > later) { ++e; }
+        const int emax = each_a_box ? std::min(nxt[j], N - later) : nxt[j];
+        const double target = double(pre[j]) + double(pre[N] - pre[j]) / double(nprocs - p);
+        for (int x = e + 1; x <= emax; ++x) {
+            if (std::abs(double(pre[x]) - target) < std::abs(double(pre[e]) - target)) { e = x; }
+        }
+        for (int n = j; n < e; ++n) { rank[order[n]] = p; }
+        j = e;
+    }
+    AMREX_ALWAYS_ASSERT(j == N);
+    return rank;
 }
 }
 
@@ -132,9 +239,8 @@ REMORA::wet_cells_per_box (int lev, const BoxArray& ba, Vector<Long>& wet)
  * The distribution mapping of a new BoxArray on level lev (overrides AmrMesh). Called by AMReX
  * for every new layout -- initialization, regrid, a level made from coarse -- and by the
  * checkpoint reader. remora.load_balance picks the strategy; each box weighs its wet cells
- * plus remora.load_balance_land_weight times its land cells. Where every box weighs its cell
- * count (no land, or a land weight of one) the SFC strategy is AMReX's own mapping, exactly as
- * remora.load_balance = amrex gives it. Ownership never changes the answer.
+ * plus remora.load_balance_land_weight times its land cells. remora.load_balance = amrex is
+ * AMReX's own mapping, whatever the weights. Ownership never changes the answer.
  *
  * @param[in   ] lev  level of the BoxArray
  * @param[in   ] ba   the BoxArray to distribute
@@ -158,12 +264,10 @@ REMORA::MakeDistributionMap (int lev, BoxArray const& ba)
     const Long land_w = std::llround(Real(scale) * load_balance_land_weight);
     std::vector<Long> wgts(ba.size());
     Long total_cells = 0, total_wet = 0;
-    bool cell_count_weights = true;
     for (int b = 0; b < ba.size(); ++b) {
         const Long npts = ba[b].numPts();
         const Long nwet = known ? wet[b] : npts;
         wgts[b] = scale * nwet + land_w * (npts - nwet);
-        cell_count_weights = cell_count_weights && (wgts[b] == scale * npts);
         total_cells += npts;
         total_wet += nwet;
     }
@@ -174,14 +278,15 @@ REMORA::MakeDistributionMap (int lev, BoxArray const& ba)
                        << " weighted by cell count for remora.load_balance.\n";
     }
 
-    if (cell_count_weights && load_balance == LoadBalance::sfc) {
-        return AmrCore::MakeDistributionMap(lev, ba);
-    }
-
     const int nprocs = ParallelContext::NProcsSub();
     DistributionMapping dm;
     if (load_balance == LoadBalance::sfc) {
-        dm.SFCProcessorMap(ba, wgts, nprocs);
+        std::vector<int> local = sfc_cut(ba, wgts, nprocs);
+        Vector<int> pmap(ba.size());
+        for (int b = 0; b < ba.size(); ++b) {
+            pmap[b] = ParallelContext::local_to_global_rank(local[b]);
+        }
+        dm = DistributionMapping(std::move(pmap));
     } else if (load_balance == LoadBalance::knapsack) {
         dm.KnapSackProcessorMap(wgts, nprocs);
     } else {

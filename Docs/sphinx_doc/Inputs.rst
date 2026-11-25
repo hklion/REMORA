@@ -737,12 +737,21 @@ first only moves boxes between ranks, and the second leaves out boxes no water c
 initialization, at each regrid, for a level made from a coarser one, and on restart. Each box
 weighs its wet cells plus ``remora.load_balance_land_weight`` times its land cells, counted
 from the rho-point mask the level will have (the land weight counts to within 2^-20). ``sfc``
-orders the boxes along a space-filling
-curve and cuts it into pieces of equal weight; ``knapsack`` packs boxes to equalize the
-weight without regard to position; ``roundrobin`` deals them out heaviest first; ``amrex``
-is AMReX's own mapping (its ``DistributionMapping.strategy``, by default the space-filling
-curve, weighted by cell count). A land weight of 1 weighs every box by its cell count, so the
-default, ``sfc`` with a land weight of 1, is exactly AMReX's mapping and reads no mask for it.
+orders the boxes along AMReX's space-filling curve and cuts the curve into consecutive pieces,
+one per rank, so that the heaviest piece is as light as any such cut allows; ``knapsack`` packs
+boxes to equalize the weight without regard to position; ``roundrobin`` deals them out
+heaviest first; ``amrex`` is AMReX's own mapping (its ``DistributionMapping.strategy``, by
+default the space-filling curve, weighted by cell count). AMReX's space-filling-curve mapping
+orders the boxes the same way but cuts the curve in one pass, closing each piece once it
+reaches the mean weight, so when the boxes differ in size one rank can end up one or more
+boxes above the others. In a refined Upwelling run with 12 boxes of 88 or 80 rows on each
+level and 3 ranks, the busiest rank did 13 to 15 % more than the mean work under ``amrex``
+and 3 % more under ``sfc``, and the run was 6.5 % faster. When the boxes are equal and their
+number is a multiple of the number of ranks, both give every rank the same number of boxes.
+A land weight of 1 weighs every box by its cell count and reads no mask. For every strategy but
+``amrex``, each new layout prints a line ``Level N load balance (...)`` with the load of the
+busiest rank over the mean, by weight and by cell count, and the fewest and most boxes a rank
+holds.
 REMORA computes land cells as fully as wet ones -- the masks are multiplications, not branches
 -- so the cell count is the right weight even where land boxes are dropped (below): a kept box
 computes all of its cells. Where the level-0 mask comes from ``remora.hires_grid_level`` it is
