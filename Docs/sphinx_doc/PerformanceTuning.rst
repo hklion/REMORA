@@ -25,8 +25,8 @@ The short version:
   and plot and checkpoint intervals sized to what you will look at.
 * Set ``remora.fixed_dt`` when you know a stable time step. Without it, every step computes
   the vertical velocity and a global CFL estimate (see `Time step and vertical velocity`_).
-* On refined runs, give every level a box count that divides evenly among the ranks (see
-  `Refined runs`_).
+* On refined runs, give every level a box count that divides evenly among the ranks, and
+  check the load balance REMORA prints for each level (see `Refined runs`_).
 
 Build configuration
 -------------------
@@ -180,15 +180,38 @@ Refined runs
 ------------
 
 Each level's boxes are distributed over all the ranks separately, and with subcycling
-(``remora.do_substep = 1``, the default) a fine level takes several steps per coarse step,
-so the ranks wait at every fine-level exchange for the rank with the most fine boxes.
+(``remora.do_substep = 1``, the default) a fine level takes several steps per coarse step.
+The levels take their steps one after another, and within a level's step the ranks exchange
+halos at every barotropic step, so at each exchange the ranks wait for the one with the most
+work on that level. What counts is therefore the balance of each level on its own: a rank
+that is light on one level cannot make up for being heavy on another. In a refined Upwelling
+run with 8 boxes per level on 3 ranks (3, 3 and 2 boxes), the rank with two boxes did 10 %
+less work on each level and spent the difference waiting in the exchanges; on 4 ranks (2
+boxes each) every level's work was even to 1 %.
 
 * Choose ``amr.max_grid_size`` (and the extent of the refined region) so that every level's
   box count is a multiple of the number of ranks, or on CPUs at least several boxes per
   rank. A box size that divides both the coarse domain and the refined patch evenly makes
   this easy to check; the refined performance test uses 64 x 64 boxes on CPUs for this
   reason. On GPUs the advice to use few, large boxes still holds, so aim for a box count per
-  level that is a multiple of the number of GPUs.
+  level that is a multiple of the number of GPUs. AMReX cuts boxes only at multiples of the
+  blocking factor and makes none larger than ``amr.max_grid_size``, so a patch can get more
+  boxes than its width over the box size suggests: 250 cells with ``amr.max_grid_size = 64``
+  and a blocking factor of 5 cannot be cut into four pieces (pieces of at most 64 cells in
+  steps of 5 are at most 60 wide, and four cover only 240), so they become five 50-cell strips.
+* Check the line ``Level N load balance (...)`` REMORA prints for every new layout (see
+  :ref:`sec:LandLayout`). Its ``max/mean rank load`` is the busiest rank's load over the
+  average on that level, about the factor by which that level takes longer than it would
+  evenly split; ``boxes per rank`` shows the spread of box counts.
+* Boxes of different sizes need no special care: the default ``remora.load_balance = sfc``
+  cuts the space-filling curve where it balances best. On a 168 x 336 coarse grid with
+  88-cell boxes and a refined patch, 8 boxes of 88 or 80 cells per level on 4 ranks, AMReX's
+  own mapping (``remora.load_balance = amrex``) gave the ranks 1, 2, 2 and 3 boxes and the
+  run took 13 % longer.
+* The extra work of boxes along the coarse-fine edge or on an open domain boundary is too
+  small to weigh: with boundary data on every side, the boundary conditions and the boundary
+  data took about 1 % of a rank's time and differed by under 0.5 % between ranks with and
+  without boundary boxes, and the coarse-fine fills differed by less.
 * A fine level whose boxes, grown by their ghost cells and one more cell, stay clear of the
   domain boundary skips one halo exchange per barotropic step. When the refined region can
   be placed a few cells away from the boundary at no cost to the science, do so.
