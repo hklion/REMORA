@@ -325,6 +325,9 @@ function(compose_test_input TEST_NAME BASE_NAME)
          "${base_text}\n${add_text}")
 endfunction(compose_test_input)
 
+# Run the case with OPTIONS_A and with OPTIONS_B and require the same answer, cell by cell
+# (remora_subset_compare). An optional extra argument is a string run B's log must contain;
+# a second one is a string run A's log must contain.
 function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A OPTIONS_B)
 
     setup_test(${INPUT_NAME})
@@ -336,10 +339,17 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
         set(CHK_CLAUSE " && ${SUBSET_COMPARE_EXE} --chk runB/${CHKFILE} runA/${CHKFILE}")
     endif()
     set(LOG_CLAUSE "")
-    if(NOT "${ARGN}" STREQUAL "")
-        set(LOG_CLAUSE " && grep -q -- \"${ARGN}\" ${TEST_NAME}.runB.log")
+    set(LOG_A_CLAUSE "")
+    list(LENGTH ARGN n_logs)
+    if(n_logs GREATER 0)
+        list(GET ARGN 0 log_b)
+        set(LOG_CLAUSE " && grep -q -- \"${log_b}\" ${TEST_NAME}.runB.log")
     endif()
-    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} > ../${TEST_NAME}.runB.log 2>&1 && cd .. && cat ${TEST_NAME}.runB.log >> ${TEST_NAME}.log && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} runA/${PLTFILE}${CHK_CLAUSE}${LOG_CLAUSE}")
+    if(n_logs GREATER 1)
+        list(GET ARGN 1 log_a)
+        set(LOG_A_CLAUSE " && grep -q -- \"${log_a}\" ../${TEST_NAME}.log")
+    endif()
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1${LOG_A_CLAUSE} && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} > ../${TEST_NAME}.runB.log 2>&1 && cd .. && cat ${TEST_NAME}.runB.log >> ${TEST_NAME}.log && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} runA/${PLTFILE}${CHK_CLAUSE}${LOG_CLAUSE}")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -1049,17 +1059,22 @@ add_test_layout(DogboneAnalytic_loadbalance_sfc DogboneAnalytic_landlayout "remo
                 "plt00020" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "remora.load_balance=sfc remora.load_balance_land_weight=0 remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "${SFC_BOXES_PER_RANK}")
-# Boxes of 48 or 32 by 32 cells: AMReX's cut of the curve gives the two ranks 2 and 4 boxes,
-# the balanced cut 3 and 3, by cell count alone. The answer must not move with them.
+# Boxes of 48 or 32 by 32 cells: AMReX's cut of the curve gives the two ranks 2 and 4 boxes
+# (its efficiency, mean over maximum load, is 0.8), the balanced cut 3 and 3, by cell count
+# alone. Both logs are checked, so the two runs are known to differ in layout. The answer must
+# not move with them.
 if(REMORA_ENABLE_MPI)
-    set(SFC_CUT_BOXES_PER_RANK "boxes per rank 3 to 3")
+    set(SFC_CUT_LOG_B "max/mean rank load 1.125 by weight, 1.125 by cell count")
+    set(SFC_CUT_LOG_A "SFC efficiency: 0.8")
 else()
-    set(SFC_CUT_BOXES_PER_RANK "boxes per rank 6 to 6")
+    set(SFC_CUT_LOG_B "boxes per rank 6 to 6")
+    set(SFC_CUT_LOG_A "SFC efficiency: 1")
 endif()
 set(SFC_CUT_BOXES "amr.max_grid_size_x=48 amr.max_grid_size_y=32")
 add_test_layout(DogboneAnalytic_loadbalance_sfc_cut DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020" "remora.load_balance=amrex ${SFC_CUT_BOXES} ${FULL_LAYOUT}"
-                "${SFC_CUT_BOXES} ${FULL_LAYOUT}" "${SFC_CUT_BOXES_PER_RANK}")
+                "plt00020" "chk00020"
+                "remora.load_balance=amrex DistributionMapping.verbose=1 ${SFC_CUT_BOXES} ${FULL_LAYOUT}"
+                "${SFC_CUT_BOXES} ${FULL_LAYOUT}" "${SFC_CUT_LOG_B}" "${SFC_CUT_LOG_A}")
 add_test_layout(DogboneAnalytic_drop DogboneAnalytic_landlayout "remora_exec"
                 "plt00020" "chk00020" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
 add_test_layout(DogboneAnalytic_MLdrop DogboneAnalytic_MLlandlayout "remora_exec"
