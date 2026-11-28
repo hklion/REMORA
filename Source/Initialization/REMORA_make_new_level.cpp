@@ -101,6 +101,7 @@ REMORA::MakeNewLevelFromCoarse (int lev, Real time, const BoxArray& ba,
     amrex::Print() << "GRIDS AT LEVEL " << lev << " ARE " << ba << std::endl;
     check_full_columns(lev, ba, geom[lev]);
     if (lev >= idle_threads_warned.size()) { idle_threads_warned.resize(lev+1, 0); }
+    print_load_balance(lev, dm);
     warn_if_fewer_boxes_than_threads(lev, ba, dm, idle_threads_warned[lev]);
 
     cons_new[lev] = new MultiFab(ba, dm, ncons, cons_new[lev-1]->nGrowVect());
@@ -278,6 +279,7 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     amrex::Print() << "GRIDS AT LEVEL " << lev << " ARE " << ba << std::endl;
     check_full_columns(lev, ba, geom[lev]);
     if (lev >= idle_threads_warned.size()) { idle_threads_warned.resize(lev+1, 0); }
+    print_load_balance(lev, dm);
     warn_if_fewer_boxes_than_threads(lev, ba, dm, idle_threads_warned[lev]);
 
     int ngrow_state   = 3;
@@ -503,6 +505,7 @@ void REMORA::MakeNewLevelFromScratch (int lev, Real time, const BoxArray& ba_in,
     amrex::Print() << "GRIDS AT LEVEL " << lev << " ARE " << ba << std::endl;
     check_full_columns(lev, ba, geom[lev]);
     if (lev >= idle_threads_warned.size()) { idle_threads_warned.resize(lev+1, 0); }
+    print_load_balance(lev, dm);
     warn_if_fewer_boxes_than_threads(lev, ba, dm, idle_threads_warned[lev]);
 
     int ngrow_state = 3;

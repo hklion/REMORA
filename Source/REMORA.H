@@ -354,6 +354,13 @@ public:
     /** \brief The remora.load_balance spelling of the current strategy */
     std::string load_balance_name () const;
 
+    /** \brief Print the balance of level lev's new layout, if MakeDistributionMap made dm */
+    void print_load_balance (int lev, const amrex::DistributionMapping& dm);
+
+    /** \brief Per level, the last distribution MakeDistributionMap made and its balance line,
+     *         until print_load_balance prints it */
+    amrex::Vector<std::pair<amrex::DistributionMapping, std::string>> balance_report;
+
     /** \brief Regrid (overrides AmrCore), then check that level 1 stays clear of dropped
      *         level-0 boxes */
     virtual void regrid (int lbase, amrex::Real time, bool initial=false) override;
