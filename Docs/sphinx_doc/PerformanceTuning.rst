@@ -204,10 +204,12 @@ boxes each) every level's work was even to 1 %.
   average on that level, about the factor by which that level takes longer than it would
   evenly split; ``boxes per rank`` shows the spread of box counts.
 * Boxes of different sizes need no special care: the default ``remora.load_balance = sfc``
-  cuts the space-filling curve where it balances best. On a 168 x 336 coarse grid with
-  88-cell boxes and a refined patch, 8 boxes of 88 or 80 cells per level on 4 ranks, AMReX's
-  own mapping (``remora.load_balance = amrex``) gave the ranks 1, 2, 2 and 3 boxes and the
-  run took 13 % longer.
+  cuts the space-filling curve where it balances best (see :ref:`sec:LandLayout`). Against
+  AMReX's own mapping (``remora.load_balance = amrex``), on refined Upwelling runs with one
+  thread per rank: with 8 boxes of 88 or 80 cells per level on 4 ranks (a 168 x 336 coarse
+  grid with 88-cell boxes), AMReX gave the ranks 1, 2, 2 and 3 boxes and ``sfc`` 2 each, and
+  the run took 14 % less time; with 12 boxes of 88 or 80 rows per level on 3 ranks, the
+  busiest rank's load over the mean went from 1.13 to 1.03 and the run took 8 % less time.
 * The extra work of boxes along the coarse-fine edge or on an open domain boundary is too
   small to weigh: with boundary data on every side, the boundary conditions and the boundary
   data took about 1 % of a rank's time and differed by under 0.5 % between ranks with and
