@@ -18,7 +18,7 @@ There are currently 71 regression tests which are run as part of every PR on a r
 PnetCDF builds add two more that assert the structure of the refined grid, read from a NetCDF grid
 file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`).
 
-There are also seven unit tests, ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``, ``KPP``, ``BiologyInterface`` and, in PnetCDF builds, ``NCFormats``, which is also labelled ``regression``. The CI tests use cmake and are based on the version
+There are also eight unit tests, ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``, ``KPP``, ``Shortwave``, ``BiologyInterface`` and, in PnetCDF builds, ``NCFormats``, which is also labelled ``regression``. The CI tests use cmake and are based on the version
 of AMReX in the REMORA submodule. This suite can be run following the
 instructions in :ref:`Testing<Testing>`, which also describes the different kinds of assertion and what
 each is for. All of them run under MPI on two ranks, and are checked to be rank-invariant.

@@ -1,7 +1,6 @@
 /**
- * Checks the pointwise KPP formulas in REMORA_KPP.H against closed forms. The shortwave fraction
- * is the two-band Jerlov profile. The velocity scales of Large et al. (1994), Eqs. (B1)-(B2), are
- * checked at stability parameters zeta = kappa*dist*B/ustar^3 picked so each regime gives a
+ * Checks the velocity scales of Large et al. (1994), Eqs. (B1)-(B2), in REMORA_KPP.H against
+ * closed forms: at stability parameters zeta = kappa*dist*B/ustar^3 picked so each regime gives a
  * simple value, in the free-convection limit of zero stress, and for continuity across the
  * regime boundaries, which Large et al. chose their constants to give.
  */
@@ -23,13 +22,6 @@ int main ()
             ++failures;
         }
     };
-
-    // Jerlov type I (r1 = 0.58, mu1 = 0.35 m, mu2 = 23 m)
-    check("shortwave fraction at the surface",
-          jerlov_shortwave_fraction(Real(0.0), Real(0.58), Real(0.35), Real(23.0)), 1.0, 4 * eps);
-    check("shortwave fraction at 10 m",
-          jerlov_shortwave_fraction(Real(10.0), Real(0.58), Real(0.35), Real(23.0)),
-          0.58 * std::exp(-10.0 / 0.35) + 0.42 * std::exp(-10.0 / 23.0), 16 * eps);
 
     const double kappa = 0.41;
     const double am = 1.257, cm = 8.36, as = -28.86, cs = 98.96;

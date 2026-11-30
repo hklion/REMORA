@@ -10,8 +10,8 @@
 
 /**
  * Parameters and pointwise formulas of the Large, McWilliams and Doney (1994) K-profile
- * parameterization (KPP) of vertical mixing, as ROMS implements it in lmd_vmix.F, lmd_skpp.F,
- * lmd_bkpp.F and lmd_swfrac.F. The parameters are those this code reads, with the values and names
+ * parameterization (KPP) of vertical mixing, as ROMS implements it in lmd_vmix.F, lmd_skpp.F
+ * and lmd_bkpp.F. The parameters are those this code reads, with the values and names
  * of ROMS mod_scalars.F, where they are fixed rather than read from the input file.
  */
 namespace kpp {
@@ -26,23 +26,6 @@ constexpr amrex::Real lmd_zetam   = amrex::Real(-0.2);
 constexpr amrex::Real lmd_zetas   = amrex::Real(-1.0);
 
 } // namespace kpp
-
-/**
- * Fraction of the surface shortwave flux that reaches depth below the surface, for a Jerlov
- * water type with fraction r1 absorbed over e-folding depth mu1 and the rest over mu2.
- * Corresponds to lmd_swfrac.F.
- *
- * @param[in   ] depth  distance below the free surface [m], zero or positive
- * @param[in   ] r1     fraction of the light in the first band
- * @param[in   ] mu1    e-folding depth of the first band [m]
- * @param[in   ] mu2    e-folding depth of the second band [m]
- */
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real
-jerlov_shortwave_fraction (amrex::Real depth, amrex::Real r1, amrex::Real mu1, amrex::Real mu2)
-{
-    return r1 * std::exp(-depth / mu1) + (amrex::Real(1.0) - r1) * std::exp(-depth / mu2);
-}
 
 /** Turbulent velocity scales of the KPP boundary layer for momentum (wm) and tracers (ws) [m/s] */
 struct KPPVelocityScales {
