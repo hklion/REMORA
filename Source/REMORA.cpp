@@ -629,6 +629,10 @@ REMORA::InitData ()
 }
 
 /**
+ * Make the fill patchers between level lev and the level below it, which live in slot lev-1
+ * of FPr_c, FPr_u and the rest. A slot is made the first time its fine level appears; after
+ * that, a level made or remade again redefines it in place on the current layouts.
+ *
  * @param[in   ] lev    level to operate on
  */
 void
@@ -636,6 +640,13 @@ REMORA::Construct_REMORAFillPatchers (int lev)
 {
     BL_PROFILE("REMORA::Construct_REMORAFillPatchers()");
     amrex::Print() << ":::Construct_REMORAFillPatchers " << lev << std::endl;
+
+    // Levels appear in order, so slot lev-1 is either there already or the next to add
+    AMREX_ALWAYS_ASSERT(int(FPr_c.size()) >= lev-1);
+    if (int(FPr_c.size()) >= lev) {
+        Define_REMORAFillPatchers(lev);
+        return;
+    }
 
     auto& ba_fine  = cons_new[lev  ]->boxArray();
     auto& ba_crse  = cons_new[lev-1]->boxArray();
