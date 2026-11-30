@@ -874,9 +874,16 @@ void
 REMORA::set_bathymetry_averaged_down (int lev) {
     // The full-domain array holds this level's own bathymetry everywhere, grow cells included,
     // so a refined level's ghost ring takes the file's h rather than an interpolant of the
-    // coarse level's. Only the ghosts beyond the file's halo need extrapolating.
-    ParallelCopy(*vec_h[lev].get(), *vec_h_full_domain[lev].get(), 0, 0, 1,vec_h_full_domain[lev]->nGrowVect(),vec_h[lev]->nGrowVect());
-    ParallelCopy(*vec_h[lev].get(), *vec_h_full_domain[lev].get(), 0, 1, 1,vec_h_full_domain[lev]->nGrowVect(),vec_h[lev]->nGrowVect());
+    // coarse level's. Only the ghosts beyond the file's halo need extrapolating. That is done
+    // on a copy of the full-domain array first: a patch on a periodic seam has no periodic
+    // image of its ghost cells on its own level, so they have to arrive with the copy. The
+    // copy keeps the full-domain array itself as the hires initialization reads it.
+    const MultiFab& full = *vec_h_full_domain[lev];
+    MultiFab h_full(full.boxArray(), full.DistributionMap(), 1, full.nGrowVect());
+    MultiFab::Copy(h_full, full, 0, 0, 1, full.nGrowVect());
+    extrapolate_metric_to_physical_boundaries(h_full, geom[lev]);
+    ParallelCopy(*vec_h[lev].get(), h_full, 0, 0, 1, h_full.nGrowVect(), vec_h[lev]->nGrowVect());
+    ParallelCopy(*vec_h[lev].get(), h_full, 0, 1, 1, h_full.nGrowVect(), vec_h[lev]->nGrowVect());
     vec_h[lev]->FillBoundary(geom[lev].periodicity());
     vec_h[lev]->EnforcePeriodicity(geom[lev].periodicity());
     extrapolate_metric_to_physical_boundaries(*vec_h[lev], geom[lev]);
@@ -889,8 +896,10 @@ void
 REMORA::set_grid_vars_averaged_down (int lev) {
     // A level's grid metrics never come from another level: FillPatch here interpolated the
     // coarse pm/pn into the refined level's ghost ring without the refinement ratio, which
-    // made every coarse-fine interface face 50% too long. The full-domain array has this
-    // level's metrics in every grow cell; periodic and physical ghosts follow from them.
+    // made every coarse-fine interface face 50% too long. The full-domain arrays have this
+    // level's metrics, coordinates and angle in every grow cell, already extended past the
+    // physical edges and filled across the periodic ones, so a patch on a periodic seam gets
+    // ghost cells it could not fill from its own level.
     ParallelCopy(*vec_pm[lev].get(), *vec_pm_full_domain[lev].get(), 0, 0, 1,
             vec_pm_full_domain[lev]->nGrowVect(),vec_pm[lev]->nGrowVect());
     ParallelCopy(*vec_pn[lev].get(), *vec_pn_full_domain[lev].get(), 0, 0, 1,
@@ -902,8 +911,6 @@ REMORA::set_grid_vars_averaged_down (int lev) {
     }
 
     // Spherical rho coordinates and grid angle, when the high-resolution file carried them.
-    // The ghost rows beyond the domain's ring continue the coordinates, as on a level read
-    // directly from a grid file; the angle is copied outward like a metric.
     struct Coord { Vector<std::unique_ptr<MultiFab>>* vec; Vector<std::unique_ptr<MultiFab>>* full;
                    bool linear; Real wrap; };
     for (const Coord& c : { Coord{&vec_lonr,   &vec_lonr_full_domain,   true,  Real(360.0)},
@@ -973,14 +980,14 @@ extrapolate_strip (const Box& gbx, const Array4<Real>& arr, int dir, int ring, i
  * rather than in the NetCDF-only initialisation.
  *
  * The x passes run first; the y passes then cover the x strips just filled, which takes care
- * of the corners. The linear mode leaves a periodic direction alone, where FillBoundary has
- * already put the wrapped values in the ghost cells. Its passes read two rows, so each is
- * limited along the other direction to where those rows hold data: the domain and its ring,
- * or only the domain when that direction is periodic (the ring row holds data only over the
- * domain's columns). EnforcePeriodicity then fills the ghost cells across the periodic
- * direction in rows outside the domain from their images, which FillBoundary can't, since
- * those images are outside the domain too. The copy mode is what it always was: it reads only
- * the ring and covers the full extent in every direction.
+ * of the corners. A periodic direction is left alone, where FillBoundary has already put the
+ * wrapped values in the ghost cells. Each pass is limited along the other direction to where
+ * its source rows hold data: the domain and its ring, or only the domain when that direction
+ * is periodic (the ring row holds data only over the domain's columns). EnforcePeriodicity
+ * then fills the ghost cells across a periodic edge from their images, including those in rows
+ * outside the domain, which FillBoundary can't, since those images are outside the domain too.
+ * On a single-box full-domain array this fills every such cell; on a level that does not span
+ * the periodic direction it leaves cells whose image is not on the level as they were.
  *
  * @param[inout] mf      multifab of data to extrapolate on
  * @param[in   ] geom    geometry
@@ -996,8 +1003,8 @@ REMORA::extrapolate_metric_to_physical_boundaries (MultiFab& mf, const Geometry&
     const auto& dom_lo = amrex::lbound(geom.Domain());
     const auto& dom_hi = amrex::ubound(geom.Domain());
 
-    const bool do_x = !(linear && geom.isPeriodic(0));
-    const bool do_y = !(linear && geom.isPeriodic(1));
+    const bool do_x = !geom.isPeriodic(0);
+    const bool do_y = !geom.isPeriodic(1);
 
     for ( MFIter mfi(mf); mfi.isValid(); ++mfi )
     {
@@ -1010,18 +1017,16 @@ REMORA::extrapolate_metric_to_physical_boundaries (MultiFab& mf, const Geometry&
         Box gbx_loy = adjCellLo(bx,1,ng[1]); gbx_loy.grow(0,ng[0]); gbx_loy.setBig  (1,dom_lo.y-2);
         Box gbx_hiy = adjCellHi(bx,1,ng[1]); gbx_hiy.grow(0,ng[0]); gbx_hiy.setSmall(1,dom_hi.y+2);
 
-        if (linear) {
-            // Rows (or columns) along which a pass's two source rows hold data
-            const int ring_y = geom.isPeriodic(1) ? 0 : 1;
-            for (Box* gbx : {&gbx_lox, &gbx_hix}) {
-                gbx->setSmall(1, std::max(gbx->smallEnd(1), dom_lo.y-ring_y));
-                gbx->setBig  (1, std::min(gbx->bigEnd(1),   dom_hi.y+ring_y));
-            }
-            if (geom.isPeriodic(0)) {
-                for (Box* gbx : {&gbx_loy, &gbx_hiy}) {
-                    gbx->setSmall(0, std::max(gbx->smallEnd(0), dom_lo.x));
-                    gbx->setBig  (0, std::min(gbx->bigEnd(0),   dom_hi.x));
-                }
+        // Rows (or columns) along which a pass's source rows hold data
+        const int ring_y = geom.isPeriodic(1) ? 0 : 1;
+        for (Box* gbx : {&gbx_lox, &gbx_hix}) {
+            gbx->setSmall(1, std::max(gbx->smallEnd(1), dom_lo.y-ring_y));
+            gbx->setBig  (1, std::min(gbx->bigEnd(1),   dom_hi.y+ring_y));
+        }
+        if (geom.isPeriodic(0)) {
+            for (Box* gbx : {&gbx_loy, &gbx_hiy}) {
+                gbx->setSmall(0, std::max(gbx->smallEnd(0), dom_lo.x));
+                gbx->setBig  (0, std::min(gbx->bigEnd(0),   dom_hi.x));
             }
         }
 
@@ -1035,7 +1040,7 @@ REMORA::extrapolate_metric_to_physical_boundaries (MultiFab& mf, const Geometry&
         }
     } // mfi
 
-    if (linear && geom.isPeriodic(0) != geom.isPeriodic(1)) {
+    if (geom.isAnyPeriodic()) {
         mf.EnforcePeriodicity(geom.periodicity());
     }
 }

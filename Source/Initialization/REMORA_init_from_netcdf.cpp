@@ -1503,6 +1503,20 @@ REMORA::init_grid_vars_full_domain_from_netcdf ()
             average_down_with_grow_cells(lev, *vec);
         }
     }
+
+    // As for pm and pn above: coordinates continue linearly past the ring (longitude steps
+    // modulo 360), the angle is copied outward like a metric, and both are filled across the
+    // periodic edges
+    for (int lev = 0; lev <= hires_grid_level; ++lev) {
+        if (have_rho) {
+            extrapolate_metric_to_physical_boundaries(*vec_lonr_full_domain[lev], geom[lev], true,
+                                                      Real(360.0));
+            extrapolate_metric_to_physical_boundaries(*vec_latr_full_domain[lev], geom[lev], true);
+        }
+        if (have_angle) {
+            extrapolate_metric_to_physical_boundaries(*vec_angler_full_domain[lev], geom[lev]);
+        }
+    }
 }
 
 /**
