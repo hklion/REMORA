@@ -515,11 +515,11 @@ Notes
    **remora.dt_ref_ratio** times per parent step. Subcycling is **experimental**: multi-level
    answers are not yet production quality, and a refined run should be checked against a
    single-level one before being relied on. Setting it to 0 selects the lockstep driver,
-   which advances every level once per step through one shared barotropic loop. Because that
-   loop cannot hand a finer level the parent's completed mass flux, it cannot impose that flux
-   at a coarse-fine interface and conserves volume less well: drift of 2.0e-6 against 2.9e-08 on
-   DogboneAnalytic. It is kept for comparison with non-subcycled answers and is expected to be
-   deprecated.
+   which advances every level once per step, with the level-0 time step, through one shared
+   barotropic loop. Because that loop cannot hand a finer level the parent's completed mass
+   flux, it cannot impose that flux at a coarse-fine interface and conserves volume less well:
+   drift of 2.0e-6 against 2.9e-08 on DogboneAnalytic. It is kept for comparison with
+   non-subcycled answers and is expected to be deprecated.
 
 -  **amr.do_substep** is a deprecated alias for the above (amrex owns that namespace); it still
    works but prints a deprecation warning. Setting both is an error.
@@ -1029,6 +1029,13 @@ Examples of Usage
 -  | **remora.fixed_dt** = 1.e-4
    | sets the level-0 time step to be 1.e-4 for the entire simulation,
      ignoring the other timestep controls.
+   | Nothing checks a fixed time step against the gravity wave limit above. The lockstep
+     driver (**remora.do_substep** = 0) and **remora.dt_ref_ratio** = 1 give every refined
+     level the level-0 time step, so **remora.fixed_dt** / **remora.ndtfast** must then be
+     stable on the finest level, whose cells are smallest. Past that limit the barotropic
+     solution grows from roundoff until the run fails, which in a quiescent or uniform case
+     can take several steps. Without **remora.fixed_dt** the estimate takes the finest level
+     into account.
 
 Restart Capability
 ==================

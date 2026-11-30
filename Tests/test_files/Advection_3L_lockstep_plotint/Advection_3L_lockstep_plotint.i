@@ -4,11 +4,11 @@
 # step and with one at the end only: writing output must not change the answer. The lockstep
 # driver averages the levels down coarse pair first, so with three levels it relies on the
 # average-down after the step to bring level 0 up to date with level 2. Level 2
-# appears at step 4.
+# appears at step 4 and is remade at most steps after that.
 #
 remora.prob_name = Advection
 
-remora.max_step = 7
+remora.max_step = 12
 remora.stop_time = 300000.0
 
 amrex.fpe_trap_invalid = 1
@@ -22,8 +22,14 @@ remora.n_cell           = 80     80      16
 remora.is_periodic = 1 1 0
 
 # TIME STEP CONTROL
+# Every level takes the same fast step dt/ndtfast under the lockstep driver, so the step must
+# be stable on the finest level. With these 40 fast steps the barotropic Courant number
+# sqrt(g h) dtfast sqrt(1/dx^2 + 1/dy^2) is 1.09 on level 2 (dx = 125 m), what level 0 has
+# with 10. With 10 it is 4.3 there, beyond what the barotropic solver takes (this case stays
+# stable at 1.7 and fails at 2.2): roundoff in the uniform flow then grows fifty-fold every
+# fast step until the run fails.
 remora.fixed_dt       = 100.0 # Timestep size (seconds)
-remora.ndtfast  = 10
+remora.ndtfast  = 40
 
 # TIME SUBCYCLING
 remora.do_substep = 0

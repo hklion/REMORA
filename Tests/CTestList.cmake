@@ -712,8 +712,8 @@ add_test_run(Channel_Test_ML_seam_cf_fill_cache_check Channel_Test_ML_seam "remo
              "remora.cf_2d_fill_cache=2")
 # Output must not change a three-level run under the lockstep driver, which averages down
 # coarse pair first and relies on the average-down after the step
-add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00007"
-                       "remora.plot_int=1" "remora.plot_int=7")
+add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00012"
+                       "remora.plot_int=1" "remora.plot_int=12")
 # The same under the subcycled driver, whose post_timestep skips the average-down timeStep has
 # just done unless an output came in between. A plotfile every step lets post_timestep average
 # down after every step, one only at the end never, so the two agree only if timeStep's own
