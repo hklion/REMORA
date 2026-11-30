@@ -201,6 +201,11 @@ rather than assumed.
   is reproduced exactly, extrapolation included, and a longitude or angle crossing a branch cut (the date
   line, the prime meridian in [0, 360), pi) gives the continuous field's value on the branch of the
   nearest coarse value. It needs no NetCDF, so it runs in every build.
+- ``REMORA_KPP_test.cpp`` (ctest ``KPP``) tests the pointwise formulas of the KPP vertical mixing
+  scheme in ``REMORA_KPP.H`` against closed forms: the two-band Jerlov shortwave fraction, and the
+  turbulent velocity scales of Large et al. (1994) in each stability regime, in the free-convection
+  limit of zero stress, and across the regime boundaries, where the profiles are continuous to three
+  figures. It needs no NetCDF, so it runs in every build.
 - ``REMORA_Biology_test.cpp`` (ctest ``BiologyInterface``) tests the biology interface in
   ``Source/Biology`` without running the model: the tracers Fennel and ECB declare and their order,
   finding a tracer's state component by name, configuring each model from its ROMS defaults, constant and

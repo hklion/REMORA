@@ -1,4 +1,5 @@
 #include <REMORA.H>
+#include <REMORA_KPP.H>
 
 using namespace amrex;
 
@@ -187,7 +188,7 @@ REMORA::prestep (int lev,
                 } else {
                     Real depth = z_w(i,j,N+1) - z_w(i,j,k);
                     FC(i,j,k) = dt_lev * srflx(i,j,0) * Hscale2 * mskr(i,j,0) *
-                                (r1 * std::exp(-depth / mu1) + (one - r1) * std::exp(-depth / mu2));
+                                jerlov_shortwave_fraction(depth, r1, mu1, mu2);
                 }
             });
             ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
