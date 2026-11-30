@@ -159,6 +159,10 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     are not worth a gold file but which must keep reaching a behavior it reports, or for a diagnostic that
     aborts on failure and prints a line on success.
 
+``add_test_log_absent``
+    The run must succeed and its log must **not** contain the given substring. The counterpart of
+    ``add_test_log`` for a warning that must stay quiet where it does not apply.
+
 ``add_test_nlevels``, ``add_test_extent``, ``add_test_cells``
     Assert the refined grid: the deepest level that exists, the physical extent a level spans in one
     direction, or the number of cells a level covers, summed over boxes. A tagging bug still writes a

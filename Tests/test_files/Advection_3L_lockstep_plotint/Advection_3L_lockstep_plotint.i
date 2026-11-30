@@ -23,13 +23,13 @@ remora.is_periodic = 1 1 0
 
 # TIME STEP CONTROL
 # Every level takes the same fast step dt/ndtfast under the lockstep driver, so the step must
-# be stable on the finest level. With these 40 fast steps the barotropic Courant number
-# sqrt(g h) dtfast sqrt(1/dx^2 + 1/dy^2) is 1.09 on level 2 (dx = 125 m), what level 0 has
-# with 10. With 10 it is 4.3 there, beyond what the barotropic solver takes (this case stays
-# stable at 1.7 and fails at 2.2): roundoff in the uniform flow then grows fifty-fold every
-# fast step until the run fails.
+# be stable on the finest level. With these 55 fast steps the barotropic Courant number
+# sqrt(g h) dtfast sqrt(1/dx^2 + 1/dy^2) is 0.79 on level 2 (dx = 125 m), within remora.cfl,
+# so remora.fixed_dt draws no warning. With 10 it is 4.3 there, beyond what the barotropic
+# solver takes (this case stays stable at 1.7 and fails at 2.2): roundoff in the uniform flow
+# then grows fifty-fold every fast step until the run fails.
 remora.fixed_dt       = 100.0 # Timestep size (seconds)
-remora.ndtfast  = 40
+remora.ndtfast  = 55
 
 # TIME SUBCYCLING
 remora.do_substep = 0

@@ -1029,13 +1029,16 @@ Examples of Usage
 -  | **remora.fixed_dt** = 1.e-4
    | sets the level-0 time step to be 1.e-4 for the entire simulation,
      ignoring the other timestep controls.
-   | Nothing checks a fixed time step against the gravity wave limit above. The lockstep
+   | A fixed time step is not limited by the gravity wave limit above, but REMORA warns when it
+     exceeds it on some level: when the fast step gives a barotropic Courant number
+     ``sqrt(g*h) * dtfast * sqrt(pm**2 + pn**2)`` above **remora.cfl**. The warning names the
+     level and the Courant number, and the **remora.ndtfast** or **remora.fixed_dt** that
+     would bring it back within the limit. Each level is checked when it first appears and
+     whenever a regrid changes its grids, with the time step it actually takes: the lockstep
      driver (**remora.do_substep** = 0) and **remora.dt_ref_ratio** = 1 give every refined
-     level the level-0 time step, so **remora.fixed_dt** / **remora.ndtfast** must then be
-     stable on the finest level, whose cells are smallest. Past that limit the barotropic
-     solution grows from roundoff until the run fails, which in a quiescent or uniform case
-     can take several steps. Without **remora.fixed_dt** the estimate takes the finest level
-     into account.
+     level the level-0 time step, so there the finest level, whose cells are smallest, sets
+     the limit. Past it the barotropic solution can grow from roundoff until the run fails,
+     which in a quiescent or uniform case can take several steps.
 
 Restart Capability
 ==================

@@ -422,6 +422,27 @@ function(add_test_log TEST_NAME TEST_EXE LOG_SUBSTRING)
     )
 endfunction(add_test_log)
 
+# The run must succeed and its log must NOT contain LOG_SUBSTRING. The counterpart of
+# add_test_log, for a warning that must stay quiet where it does not apply.
+function(add_test_log_absent TEST_NAME TEST_EXE LOG_SUBSTRING)
+
+    setup_test()
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i > ${TEST_NAME}.log 2>&1 && ! grep -q -- \"${LOG_SUBSTRING}\" ${TEST_NAME}.log")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 600
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_log_absent)
+
 # Assert variables' min and max in a plotfile against values known from outside REMORA -- a
 # closed-form reference, or constants that an initial condition must reproduce. Unlike a gold
 # file this says what the numbers should BE, so it also catches a baseline that was wrong when
@@ -714,6 +735,13 @@ add_test_run(Channel_Test_ML_seam_cf_fill_cache_check Channel_Test_ML_seam "remo
 # coarse pair first and relies on the average-down after the step
 add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00012"
                        "remora.plot_int=1" "remora.plot_int=12")
+# remora.fixed_dt is not checked against the gravity wave limit, so a level whose fast step is
+# too long for it draws a warning: here level 2 at a Courant number of 4.34, the value worked
+# out by hand from its fast step, depth and cell size. The deck as it stands (0.79) must not.
+compose_test_input(Advection_3L_fixed_dt_warning Advection_3L_lockstep_plotint)
+add_test_log(Advection_3L_fixed_dt_warning "remora_exec" "Courant number of 4.34 on level 2")
+compose_test_input(Advection_3L_fixed_dt_no_warning Advection_3L_lockstep_plotint)
+add_test_log_absent(Advection_3L_fixed_dt_no_warning "remora_exec" "beyond the gravity wave limit")
 # The same under the subcycled driver, whose post_timestep skips the average-down timeStep has
 # just done unless an output came in between. A plotfile every step lets post_timestep average
 # down after every step, one only at the end never, so the two agree only if timeStep's own

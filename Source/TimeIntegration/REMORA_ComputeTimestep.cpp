@@ -99,6 +99,110 @@ REMORA::ComputeDt ()
     for (int lev = 1; lev <= finest_level; ++lev) {
         dt[lev] = dt[lev-1] / nsubsteps[lev];
     }
+
+    warn_unstable_fixed_dt();
+}
+
+/**
+ * Warn when remora.fixed_dt gives some level a barotropic step beyond the gravity wave limit
+ * estTimeStep would hold it to: a fast step dt_lev / ndtfast whose Courant number
+ * sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) exceeds remora.cfl. dt_lev is the step the level
+ * takes: fixed_dt divided by the substep counts of the levels down to it, so under the lockstep
+ * driver or remora.dt_ref_ratio = 1 every level takes the level-0 step. Each level is checked
+ * once per layout, the first time ComputeDt sees it, so a level added or remade by a regrid is
+ * checked before its next step, and warned about again only if its Courant number changed.
+ * Only prints: the time step is not changed.
+ */
+void
+REMORA::warn_unstable_fixed_dt ()
+{
+    if (fixed_dt <= zero) { return; }
+
+    if (int(fixed_dt_checked_grids.size()) <= finest_level) {
+        fixed_dt_checked_grids.resize(finest_level+1);
+        fixed_dt_warned_courant.resize(finest_level+1, zero);
+    }
+
+    Real dt_lev = fixed_dt;
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        if (lev > 0) { dt_lev /= nsubsteps[lev]; }
+
+        // The same on every rank, so the reduction below is collective
+        if (fixed_dt_checked_grids[lev] == grids[lev]) { continue; }
+        fixed_dt_checked_grids[lev] = grids[lev];
+
+        const Real inv_bt = max_gravity_wave_rate(lev);
+        if (inv_bt <= zero) { continue; }
+
+        // A level whose grids move every regrid would otherwise repeat the same warning
+        const Real courant = dt_lev / Real(ndtfast) * inv_bt;
+        if (courant <= cfl || courant == fixed_dt_warned_courant[lev]) { continue; }
+        fixed_dt_warned_courant[lev] = courant;
+
+        // dt_lev / fixed_dt is the share of the level-0 step this level takes
+        const int  ndtfast_needed = static_cast<int>(std::ceil(dt_lev * inv_bt / cfl));
+        const Real fixed_dt_max   = cfl * Real(ndtfast) / inv_bt * (fixed_dt / dt_lev);
+        amrex::Print() << std::setprecision(3)
+                       << "WARNING: remora.fixed_dt is beyond the gravity wave limit: the fast"
+                       << " step of " << dt_lev / Real(ndtfast) << " s gives a barotropic"
+                       << " Courant number of " << courant << " on level " << lev
+                       << ", above remora.cfl = " << cfl << ". The barotropic mode may grow"
+                       << " until the run fails. Set remora.ndtfast to at least "
+                       << ndtfast_needed << ", or remora.fixed_dt to at most " << fixed_dt_max
+                       << "." << std::endl;
+    }
+}
+
+/**
+ * The largest external gravity wave rate on a level, sqrt(g*|h|) * sqrt(pm^2 + pn^2), over
+ * its wet cells (mskr > 0.5) and all ranks: the inverse of the gravity wave time step limit
+ * before remora.cfl and remora.ndtfast are applied. It is the Courant quantity ROMS forms as
+ * Cg_max in metrics.F. Zero for a level that is entirely land.
+ *
+ * @param[in] level    level of refinement
+ */
+Real
+REMORA::max_gravity_wave_rate (int level) const
+{
+    BL_PROFILE("REMORA::max_gravity_wave_rate()");
+
+    // g is a file-scope constexpr; hoist it into a local for the device lambda.
+    const Real grav = solverChoice.g;
+
+    ReduceOps<ReduceOpMax> reduce_op;
+    ReduceData<Real> reduce_data(reduce_op);
+    using ReduceTuple = typename decltype(reduce_data)::Type;
+
+#ifdef _OPENMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for ( MFIter mfi(*vec_h[level], TilingIfNotGPU()); mfi.isValid(); ++mfi )
+    {
+        const Box& bx = mfi.tilebox();
+
+        Array4<Real const> const& h    = vec_h[level]->const_array(mfi);
+        Array4<Real const> const& pm   = vec_pm[level]->const_array(mfi);
+        Array4<Real const> const& pn   = vec_pn[level]->const_array(mfi);
+        Array4<Real const> const& mskr = vec_mskr[level]->const_array(mfi);
+
+        reduce_op.eval(bx, reduce_data,
+        [=] AMREX_GPU_DEVICE (int i, int j, int) -> ReduceTuple
+        {
+            // Land contributes nothing: h there is a fill depth, not a real one.
+            if (mskr(i,j,0) <= Real(0.5)) { return {zero}; }
+
+            // Component 0 of vec_h is the bathymetry, positive down. Component 1 is not a
+            // second copy of it -- stretch_transform overwrites it with the bottom z_w.
+            const Real c = std::sqrt(grav * amrex::Math::abs(h(i,j,0,0)));
+            return {c * std::sqrt(pm(i,j,0)*pm(i,j,0) + pn(i,j,0)*pn(i,j,0))};
+        });
+    }
+
+    // A rank owning no boxes never calls eval and leaves its local maximum at
+    // std::numeric_limits<Real>::lowest(); the MPI max repairs that.
+    Real inv_bt = amrex::get<0>(reduce_data.value(reduce_op));
+    ParallelDescriptor::ReduceRealMax(inv_bt);
+    return inv_bt;
 }
 
 /**
@@ -133,20 +237,16 @@ REMORA::estTimeStep(int level) const
     // (REMORA_Advance.cpp), so the slow step only has to resolve the external gravity
     // wave to within that ratio. ReadParameters guarantees ndtfast is positive.
 
-    // g is a file-scope constexpr; hoist it into a local for the device lambda.
-    const Real grav = solverChoice.g;
-
     MultiFab ccvel(grids[level],dmap[level],3,0);
 
     average_face_to_cellcenter(ccvel,0,
         Array<const MultiFab*,3>{xvel_new[level], yvel_new[level], zvel_new[level]});
 
-    // Two maxima over the same cells. amrex::ReduceMax's FabArray overloads take at most
-    // three FabArrays and this needs six, so drive ReduceOps directly. Unlike
-    // amrex::ReduceMax, ReduceOps::eval has no host fallback in a GPU build, so no
-    // Gpu::LaunchSafeGuard is wanted here.
-    ReduceOps<ReduceOpMax, ReduceOpMax> reduce_op;
-    ReduceData<Real, Real> reduce_data(reduce_op);
+    // amrex::ReduceMax's FabArray overloads take at most three FabArrays and this needs
+    // five, so drive ReduceOps directly. Unlike amrex::ReduceMax, ReduceOps::eval has no host
+    // fallback in a GPU build, so no Gpu::LaunchSafeGuard is wanted here.
+    ReduceOps<ReduceOpMax> reduce_op;
+    ReduceData<Real> reduce_data(reduce_op);
     using ReduceTuple = typename decltype(reduce_data)::Type;
 
 #ifdef _OPENMP
@@ -161,10 +261,9 @@ REMORA::estTimeStep(int level) const
         Array4<Real const> const& u    = ccvel.const_array(mfi);
         Array4<Real const> const& Hz   = vec_Hz[level]->const_array(mfi);
 
-        // h, pm, pn and mskr live on the z-slab BoxArray built box-for-box from
-        // grids[level] with the same DistributionMapping, so they index off this same
-        // MFIter and are read at k = 0.
-        Array4<Real const> const& h    = vec_h[level]->const_array(mfi);
+        // pm, pn and mskr live on the z-slab BoxArray built box-for-box from grids[level]
+        // with the same DistributionMapping, so they index off this same MFIter and are read
+        // at k = 0.
         Array4<Real const> const& pm   = vec_pm[level]->const_array(mfi);
         Array4<Real const> const& pn   = vec_pn[level]->const_array(mfi);
         Array4<Real const> const& mskr = vec_mskr[level]->const_array(mfi);
@@ -172,8 +271,8 @@ REMORA::estTimeStep(int level) const
         reduce_op.eval(bx, reduce_data,
         [=] AMREX_GPU_DEVICE (int i, int j, int k) -> ReduceTuple
         {
-            // Land contributes nothing: h there is a fill depth, not a real one.
-            if (mskr(i,j,0) <= Real(0.5)) { return {zero, zero}; }
+            // Land contributes nothing
+            if (mskr(i,j,0) <= Real(0.5)) { return {zero}; }
 
             Real inv_adv = amrex::max(amrex::Math::abs(u(i,j,k,0)) * pm(i,j,0),
                                       amrex::Math::abs(u(i,j,k,1)) * pn(i,j,0));
@@ -183,25 +282,16 @@ REMORA::estTimeStep(int level) const
             if (Hz(i,j,k) > zero) {
                 inv_adv = amrex::max(inv_adv, amrex::Math::abs(u(i,j,k,2)) / Hz(i,j,k));
             }
-
-            // Component 0 of vec_h is the bathymetry, positive down. Component 1 is not a
-            // second copy of it -- stretch_transform overwrites it with the bottom z_w.
-            const Real c      = std::sqrt(grav * amrex::Math::abs(h(i,j,0,0)));
-            const Real inv_bt = c * std::sqrt(pm(i,j,0)*pm(i,j,0) + pn(i,j,0)*pn(i,j,0));
-
-            return {inv_adv, inv_bt};
+            return {inv_adv};
         });
     } // mfi
 
-    ReduceTuple host_tuple = reduce_data.value(reduce_op);
-
-    // A rank owning no boxes never calls eval and leaves its local maxima at
+    // A rank owning no boxes never calls eval and leaves its local maximum at
     // std::numeric_limits<Real>::lowest(); the MPI max repairs that, and every test below
     // is against the reduced values, which are identical on every rank.
-    Real inv[2] = { amrex::get<0>(host_tuple), amrex::get<1>(host_tuple) };
-    ParallelDescriptor::ReduceRealMax(inv, 2);
-    const Real inv_adv = inv[0];
-    const Real inv_bt  = inv[1];
+    Real inv_adv = amrex::get<0>(reduce_data.value(reduce_op));
+    ParallelDescriptor::ReduceRealMax(inv_adv);
+    const Real inv_bt = max_gravity_wave_rate(level);
 
     // Guard both divisions rather than letting them produce inf: inv_adv is zero for any
     // quiescent start, and inv_bt is zero for a level that is entirely land.

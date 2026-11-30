@@ -1,0 +1,3 @@
+# The lockstep deck as it stands, through the steps the warning test runs: level 2 at a
+# Courant number of 0.79 must draw no warning.
+remora.max_step = 5
