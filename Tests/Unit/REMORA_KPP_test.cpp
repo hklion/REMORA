@@ -1,7 +1,7 @@
 /**
  * Checks the pointwise KPP formulas in REMORA_KPP.H against closed forms. The shortwave fraction
  * is the two-band Jerlov profile. The velocity scales of Large et al. (1994), Eqs. (B1)-(B2), are
- * checked at stability parameters zeta = sigma*kappa*B/ustar^3 picked so each regime gives a
+ * checked at stability parameters zeta = kappa*dist*B/ustar^3 picked so each regime gives a
  * simple value, in the free-convection limit of zero stress, and for continuity across the
  * regime boundaries, which Large et al. chose their constants to give.
  */
@@ -35,11 +35,11 @@ int main ()
     const double am = 1.257, cm = 8.36, as = -28.86, cs = 98.96;
     const double ustar = 0.01;
     const double ustar3 = ustar * ustar * ustar;
-    const double sigma = 5.0;
+    const double dist = 5.0;
 
-    // The buoyancy flux that gives stability parameter zeta at this sigma and ustar
+    // The buoyancy flux that gives stability parameter zeta at this distance and ustar
     auto scales_at_zeta = [&] (double zeta) {
-        return kpp_velocity_scales(Real(sigma), Real(zeta * ustar3 / (kappa * sigma)), Real(ustar));
+        return kpp_velocity_scales(Real(dist), Real(zeta * ustar3 / (kappa * dist)), Real(ustar));
     };
     const double ku = kappa * ustar;
     const double tol = 256 * eps;
@@ -74,15 +74,15 @@ int main ()
         check("strongly unstable ws", w.ws, ku * std::cbrt(as + 2.0 * cs), tol);
     }
     {
-        // Free convection: no stress, so the scales are kappa*(-c*kappa*sigma*B)^(1/3)
+        // Free convection: no stress, so the scales are kappa*(-c*kappa*dist*B)^(1/3)
         const double bflux = -1.0e-7;
-        const auto w = kpp_velocity_scales(Real(sigma), Real(bflux), Real(0.0));
-        check("free convection wm", w.wm, kappa * std::cbrt(-cm * kappa * sigma * bflux), tol);
-        check("free convection ws", w.ws, kappa * std::cbrt(-cs * kappa * sigma * bflux), tol);
+        const auto w = kpp_velocity_scales(Real(dist), Real(bflux), Real(0.0));
+        check("free convection wm", w.wm, kappa * std::cbrt(-cm * kappa * dist * bflux), tol);
+        check("free convection ws", w.ws, kappa * std::cbrt(-cs * kappa * dist * bflux), tol);
     }
     {
         // No stress and stable forcing: no turbulence
-        const auto w = kpp_velocity_scales(Real(sigma), Real(1.0e-7), Real(0.0));
+        const auto w = kpp_velocity_scales(Real(dist), Real(1.0e-7), Real(0.0));
         if (!(w.wm == Real(0.0) && w.ws == Real(0.0))) {
             std::printf("stable with no stress: got wm %.17g, ws %.17g, expected 0\n",
                         static_cast<double>(w.wm), static_cast<double>(w.ws));
