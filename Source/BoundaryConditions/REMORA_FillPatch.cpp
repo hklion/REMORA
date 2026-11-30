@@ -370,6 +370,262 @@ REMORA::crse_interp_entry (int crse_lev, const MultiFab& crse)
 }
 
 /**
+ * The first call for a patch layout during the freeze copies all components of crse onto it
+ * as amrex::FillPatchTwoLevels prepares its coarse patch: NaN outside the domain, then a
+ * periodic copy that includes src_ghost coarse ghost cells. Cells that copy does not reach
+ * start at zero rather than uninitialized, since the time interpolation reads every cell.
+ *
+ * @param[in   ] crse_lev   level of crse
+ * @param[inout] e          the freeze's entry for crse
+ * @param[in   ] crse       interpolation-ready coarse data (coarse_for_interp)
+ * @param[in   ] ba         coarse patch boxes, in crse's index type
+ * @param[in   ] dm         coarse patch distribution
+ * @param[in   ] fact       factory for the patch
+ * @param[in   ] src_ghost  coarse ghost cells the copy reads
+ */
+const MultiFab&
+REMORA::gathered_coarse_patch (int crse_lev, CrseInterpEntry& e, const MultiFab& crse,
+                               const BoxArray& ba, const DistributionMapping& dm,
+                               FabFactory<FArrayBox> const& fact, const IntVect& src_ghost)
+{
+    for (auto const& g : e.gathered) {
+        if (g.ba == ba && g.dm == dm && g.src_ghost == src_ghost) { return *g.mf; }
+    }
+    BL_PROFILE("REMORA::gathered_coarse_patch()");
+    auto p = std::make_unique<MultiFab>(ba, dm, crse.nComp(), 0, MFInfo(), fact);
+    p->setVal(zero);
+    amrex::detail::mf_set_domain_bndry(*p, geom[crse_lev]);
+    p->ParallelCopy(crse, 0, 0, crse.nComp(), src_ghost, IntVect(0),
+                    geom[crse_lev].periodicity());
+    e.gathered.push_back({ba, dm, src_ghost, std::move(p)});
+    return *e.gathered.back().mf;
+}
+
+/**
+ * The steps of amrex::FillPatchTwoLevels (the overload that copies coarse ghost cells, as
+ * FillPatch calls it), except that the coarse data comes from gathered_coarse_patch instead of
+ * being copied onto a new coarse patch. A pair at a time strictly inside its interval is
+ * blended on the patch with the weights and expression of amrex::FillPatchSingleLevel; at
+ * either end the patch of that end is read as it is. Each patch cell holds the value the
+ * per-fill copy would have put there, so the result is bitwise the same.
+ *
+ * @param[in   ] lev       fine level
+ * @param[in   ] time      fill time
+ * @param[inout] mf        data to fill
+ * @param[in   ] crse_src  the coarse level data passed to the fill, one per entry of cmf
+ *                         that differs (old and new of a pair, or the single field)
+ * @param[in   ] cmf       coarse_for_interp's result for each, as passed to the fill
+ * @param[in   ] ct        times of cmf
+ * @param[in   ] fmf       fine data, as passed to the fill
+ * @param[in   ] ft        times of fmf
+ * @param[in   ] icomp     first component
+ * @param[in   ] ncomp     number of components
+ * @param[in   ] mapper    spatial interpolater
+ * @param[in   ] bccomp    first entry of domain_bcs_type
+ * @return whether the fill was done
+ */
+bool
+REMORA::fill_two_levels_gathered (int lev, Real time, MultiFab& mf,
+                                  Vector<MultiFab*> const& crse_src,
+                                  Vector<MultiFab*> const& cmf, Vector<Real> const& ct,
+                                  Vector<MultiFab*> const& fmf, Vector<Real> const& ft,
+                                  int icomp, int ncomp, Interpolater* mapper, int bccomp)
+{
+    if (cf_3d_fill_cache == 0 || !do_substep) { return false; }
+
+    const IndexType ixt = mf.ixType();
+    const int nnodal = ixt.nodeCentered(0) + ixt.nodeCentered(1) + ixt.nodeCentered(2);
+    const bool face = (nnodal == 1);
+    if (!face && nnodal != 0) { return false; }
+
+    // Entries are found, not made: coarse_for_interp has made them, so the vector of entries
+    // does not grow here and the pointers stay valid.
+    Vector<CrseInterpEntry*> ents;
+    for (auto* c : crse_src) {
+        CrseInterpEntry* e = crse_interp_entry(lev-1, *c);
+        if (!e || !e->ready) { return false; }
+        ents.push_back(e);
+    }
+
+    BL_PROFILE("REMORA::fill_two_levels_gathered()");
+
+    const Geometry& cgeom = geom[lev-1];
+    const Geometry& fgeom = geom[lev];
+    const IntVect ratio = refRatio(lev-1);
+    const IntVect nghost = mf.nGrowVect();
+    PhysBCFunctUseCoarseGhost erfbc(*cmf[0], nghost, IntVect(0), ratio, mapper);
+
+    if (nghost.max() > 0 || mf.getBDKey() != fmf[0]->getBDKey())
+    {
+        const InterpolaterBoxCoarsener& coarsener = mapper->BoxCoarsener(ratio);
+
+        // As FillPatchTwoLevels: face data takes its patch layout from cell-centered metadata
+        std::optional<MultiFab> mf_cc_dummy, fmf_cc_dummy;
+        if (face) {
+            mf_cc_dummy.emplace(amrex::convert(mf.boxArray(), IntVect(0)), mf.DistributionMap(),
+                                ncomp, nghost, MFInfo().SetAlloc(false));
+            fmf_cc_dummy.emplace(amrex::convert(fmf[0]->boxArray(), IntVect(0)),
+                                 fmf[0]->DistributionMap(), ncomp, nghost,
+                                 MFInfo().SetAlloc(false));
+        }
+        const FabArrayBase::FPinfo& fpc = face
+            ? FabArrayBase::TheFPinfo(*fmf_cc_dummy, *mf_cc_dummy, nghost, coarsener,
+                                      fgeom, cgeom, nullptr)
+            : FabArrayBase::TheFPinfo(*fmf[0], mf, nghost, coarsener, fgeom, cgeom, nullptr);
+
+        if (!fpc.ba_crse_patch.empty())
+        {
+            const BoxArray pba = face ? amrex::convert(fpc.ba_crse_patch, ixt) : fpc.ba_crse_patch;
+            const IntVect src_ghost = erfbc.cghost;
+
+            const MultiFab& p0 = gathered_coarse_patch(lev-1, *ents[0], *cmf[0], pba, fpc.dm_patch,
+                                                       *fpc.fact_crse_patch, src_ghost);
+            const MultiFab& p1 = (ents.size() > 1)
+                ? gathered_coarse_patch(lev-1, *ents[1], *cmf[1], pba, fpc.dm_patch,
+                                        *fpc.fact_crse_patch, src_ghost)
+                : p0;
+
+            // The time selection of FillPatchSingleLevel
+            const Real t0 = ct[0];
+            const Real t1 = ct[1];
+            const bool interp_in_time = (time != t0 && time != t1 && !amrex::almostEqual(t0,t1));
+            const bool use_src1 = (time != t0 && time == t1);
+
+            MultiFab blended;
+            const MultiFab* crse_patch = use_src1 ? &p1 : &p0;
+            int ccomp = icomp;
+            if (interp_in_time) {
+                blended.define(pba, fpc.dm_patch, ncomp, 0, MFInfo(), *fpc.fact_crse_patch);
+                const Real dt = t1-t0;
+                const Real alpha = (t1-time)/dt;
+                const Real beta = (time-t0)/dt;
+                auto const& d  = blended.arrays();
+                auto const& a0 = p0.const_arrays();
+                auto const& a1 = p1.const_arrays();
+                ParallelFor(blended, IntVect(0), ncomp,
+                [=] AMREX_GPU_DEVICE (int b, int i, int j, int k, int n) noexcept
+                {
+                    d[b](i,j,k,n) = alpha*a0[b](i,j,k,n+icomp)
+                        +           beta*a1[b](i,j,k,n+icomp);
+                });
+                Gpu::streamSynchronize();
+                crse_patch = &blended;
+                ccomp = 0;
+            }
+
+            if (face) {
+                MultiFab mf_refined_patch = amrex::detail::make_mf_refined_patch<MultiFab>
+                    (fpc, ncomp, ixt, ratio);
+                auto solve_mask = amrex::detail::make_mf_crse_mask<iMultiFab>(fpc, ncomp, ixt, ratio);
+
+                amrex::detail::mf_set_domain_bndry(mf_refined_patch, fgeom);
+                erfbc.fp1_src_ghost = IntVect(0);
+                FillPatchSingleLevel(mf_refined_patch, time, fmf, ft, icomp, 0, ncomp,
+                                     fgeom, erfbc, 0);
+
+                MultiFab mf_known(amrex::coarsen(fmf[0]->boxArray(), ratio), fmf[0]->DistributionMap(),
+                                  ncomp, nghost, MFInfo().SetAlloc(false));
+                MultiFab mf_solution(amrex::coarsen(mf_refined_patch.boxArray(), ratio),
+                                     mf_refined_patch.DistributionMap(),
+                                     ncomp, 0, MFInfo().SetAlloc(false));
+                const FabArrayBase::CPC mask_cpc(mf_solution, IntVect::TheZeroVector(),
+                                                 mf_known, IntVect::TheZeroVector(),
+                                                 cgeom.periodicity());
+                solve_mask.setVal(1);
+                solve_mask.setVal(0, mask_cpc, 0, ncomp);
+
+                InterpFace(mapper, *crse_patch, ccomp, mf_refined_patch, 0, ncomp,
+                           ratio, solve_mask, cgeom, fgeom, bccomp, RunOn::Gpu, domain_bcs_type);
+
+                bool aliasing = false;
+                for (auto const* f : fmf) { aliasing = aliasing || (&mf == f); }
+                if (aliasing) {
+                    mf.ParallelCopyToGhost(mf_refined_patch, 0, icomp, ncomp, IntVect{0}, nghost);
+                } else {
+                    mf.ParallelCopy(mf_refined_patch, 0, icomp, ncomp, IntVect{0}, nghost);
+                }
+            } else {
+                MultiFab mf_fine_patch = amrex::detail::make_mf_fine_patch<MultiFab>(fpc, ncomp);
+
+                Box fdomain_g(amrex::convert(fgeom.Domain(), mf.ixType()));
+                for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                    if (fgeom.isPeriodic(d)) {
+                        fdomain_g.grow(d, nghost[d]);
+                    } else {
+                        fdomain_g.grow(d, erfbc.nghost_outside_domain[d]);
+                    }
+                }
+                FillPatchInterp(mf_fine_patch, 0, *crse_patch, ccomp, ncomp, IntVect(0),
+                                cgeom, fgeom, fdomain_g, ratio, mapper, domain_bcs_type, bccomp);
+
+                mf.ParallelCopy(mf_fine_patch, 0, icomp, ncomp, IntVect{0}, nghost);
+            }
+        }
+    }
+
+    erfbc.fp1_src_ghost = IntVect(0);
+    FillPatchSingleLevel(mf, nghost, time, fmf, ft, icomp, icomp, ncomp, fgeom, erfbc, 0);
+    return true;
+}
+
+/**
+ * @param[in   ] lev       fine level
+ * @param[in   ] time      fill time
+ * @param[inout] mf        data to fill
+ * @param[in   ] crse_src  the coarse level data passed to the fill (see fill_two_levels_gathered)
+ * @param[in   ] cmf       coarse_for_interp's result, two entries
+ * @param[in   ] ct        times of cmf
+ * @param[in   ] fmf       fine data
+ * @param[in   ] ft        times of fmf
+ * @param[in   ] icomp     first component
+ * @param[in   ] ncomp     number of components
+ * @param[in   ] mapper    spatial interpolater
+ * @param[in   ] bccomp    first entry of domain_bcs_type
+ */
+void
+REMORA::fill_two_levels (int lev, Real time, MultiFab& mf,
+                         Vector<MultiFab*> const& crse_src,
+                         Vector<MultiFab*> const& cmf, Vector<Real> const& ct,
+                         Vector<MultiFab*> const& fmf, Vector<Real> const& ft,
+                         int icomp, int ncomp, Interpolater* mapper, int bccomp)
+{
+    // The fresh fill reads mf as it came in, so keep a copy for it
+    std::unique_ptr<MultiFab> fresh;
+    if (cf_3d_fill_cache == 2) {
+        fresh = std::make_unique<MultiFab>(mf.boxArray(), mf.DistributionMap(), mf.nComp(),
+                                           mf.nGrowVect());
+        MultiFab::Copy(*fresh, mf, 0, 0, mf.nComp(), mf.nGrowVect());
+    }
+
+    const bool done = fill_two_levels_gathered(lev, time, mf, crse_src, cmf, ct, fmf, ft,
+                                               icomp, ncomp, mapper, bccomp);
+    if (!done) {
+        amrex::FillPatchTwoLevels(mf, mf.nGrowVect(), IntVect(0,0,0),
+                                  time, cmf, ct, fmf, ft,
+                                  icomp, icomp, ncomp, geom[lev-1], geom[lev],
+                                  refRatio(lev-1), mapper, domain_bcs_type, bccomp);
+        return;
+    }
+
+    if (fresh) {
+        Vector<MultiFab*> fmf_fresh = fmf;
+        for (auto& f : fmf_fresh) {
+            if (f == &mf) { f = fresh.get(); }
+        }
+        amrex::FillPatchTwoLevels(*fresh, fresh->nGrowVect(), IntVect(0,0,0),
+                                  time, cmf, ct, fmf_fresh, ft,
+                                  icomp, icomp, ncomp, geom[lev-1], geom[lev],
+                                  refRatio(lev-1), mapper, domain_bcs_type, bccomp);
+        const Long ndiff = count_bitwise_diff(*fresh, mf, mf.nComp(), mf.nGrowVect());
+        if (ndiff > 0) {
+            amrex::Abort("remora.cf_3d_fill_cache = 2: the fill from the gathered coarse patch "
+                         "differs from a fresh one in " + std::to_string(ndiff) + " points (level "
+                         + std::to_string(lev) + ")");
+        }
+    }
+}
+
+/**
  * Fill valid and ghost data in the MultiFab "mf"
  * This version fills the MultiFab mf_to_fill in valid regions with
  * the "state data" at the given time;
@@ -507,23 +763,30 @@ REMORA::FillPatch (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab*> c
             MultiFab crse_scratch, crse_old_scratch, crse_new_scratch;
             Vector<MultiFab*> cmf;
             Vector<Real> ctime;
+            Vector<MultiFab*> crse_given;
             if (crse_pair) {
                 cmf   = {&coarse_for_interp(lev-1, *mfs_crse_old[lev-1], crse_old_scratch, true),
                          &coarse_for_interp(lev-1, *mfs_crse_new[lev-1], crse_new_scratch, true)};
                 ctime = {t_old[lev-1], t_new[lev-1]};
                 exchange_coarse(lev-1, *mfs[lev-1], true);
+                crse_given = {mfs_crse_old[lev-1], mfs_crse_new[lev-1]};
             } else {
                 MultiFab& crse = coarse_for_interp(lev-1, *mfs[lev-1], crse_scratch, true);
                 cmf   = {&crse, &crse};
                 ctime = {time, time};
+                crse_given = {mfs[lev-1]};
             }
 
-            amrex::FillPatchTwoLevels(mf_to_fill, mf_to_fill.nGrowVect(), IntVect(0,0,0),
-                                      time, cmf, ctime, fmf, ftime,
-                                      icomp, icomp, ncomp, geom[lev-1], geom[lev],
-                                      //null_bc, bccomp, null_bc, bccomp,
-                                      refRatio(lev-1),
-                                      mapper, domain_bcs_type, bccomp);
+            if (!is_2d) {
+                fill_two_levels(lev, time, mf_to_fill, crse_given, cmf, ctime, fmf, ftime,
+                                icomp, ncomp, mapper, bccomp);
+            } else {
+                amrex::FillPatchTwoLevels(mf_to_fill, mf_to_fill.nGrowVect(), IntVect(0,0,0),
+                                          time, cmf, ctime, fmf, ftime,
+                                          icomp, icomp, ncomp, geom[lev-1], geom[lev],
+                                          refRatio(lev-1),
+                                          mapper, domain_bcs_type, bccomp);
+            }
 
             if (cacheable && hit) {
                 const Long ndiff = count_mask_diff(mf_to_fill, *cache->vals, *cache->mask, icomp);
@@ -982,23 +1245,30 @@ REMORA::FillPatchNoBC (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab
         MultiFab crse_scratch, crse_old_scratch, crse_new_scratch;
         Vector<MultiFab*> cmf;
         Vector<Real> ctime;
+        Vector<MultiFab*> crse_given;
         if (do_substep && int(mfs_crse_old.size()) >= lev && int(mfs_crse_new.size()) >= lev) {
             cmf   = {&coarse_for_interp(lev-1, *mfs_crse_old[lev-1], crse_old_scratch, true),
                      &coarse_for_interp(lev-1, *mfs_crse_new[lev-1], crse_new_scratch, true)};
             ctime = {t_old[lev-1], t_new[lev-1]};
             exchange_coarse(lev-1, *mfs[lev-1], true);
+            crse_given = {mfs_crse_old[lev-1], mfs_crse_new[lev-1]};
         } else {
             MultiFab& crse = coarse_for_interp(lev-1, *mfs[lev-1], crse_scratch, true);
             cmf   = {&crse, &crse};
             ctime = {time, time};
+            crse_given = {mfs[lev-1]};
         }
 
-        amrex::FillPatchTwoLevels(mf_to_fill, mf_to_fill.nGrowVect(), IntVect(0,0,0),
-                                  time, cmf, ctime, fmf, ftime,
-                                  icomp, icomp, ncomp, geom[lev-1], geom[lev],
-                                  //null_bc, bccomp, null_bc, bccomp,
-                                  refRatio(lev-1),
-                                  mapper, domain_bcs_type, bccomp);
+        if (!is_2d) {
+            fill_two_levels(lev, time, mf_to_fill, crse_given, cmf, ctime, fmf, ftime,
+                            icomp, ncomp, mapper, bccomp);
+        } else {
+            amrex::FillPatchTwoLevels(mf_to_fill, mf_to_fill.nGrowVect(), IntVect(0,0,0),
+                                      time, cmf, ctime, fmf, ftime,
+                                      icomp, icomp, ncomp, geom[lev-1], geom[lev],
+                                      refRatio(lev-1),
+                                      mapper, domain_bcs_type, bccomp);
+        }
     } // lev > 0
 }
 

@@ -1583,6 +1583,29 @@ public:
      *         level when reuse is set */
     void exchange_coarse (int crse_lev, amrex::MultiFab& crse, bool reuse);
 
+    /** \brief The two-level fill of a 3D field (amrex::FillPatchTwoLevels with coarse ghost
+     *         cells), taking its coarse patch from what gathered_coarse_patch keeps for the
+     *         freeze; false, having done nothing, when the coarse data is not frozen */
+    bool fill_two_levels_gathered (int lev, amrex::Real time, amrex::MultiFab& mf,
+                                   amrex::Vector<amrex::MultiFab*> const& crse_src,
+                                   amrex::Vector<amrex::MultiFab*> const& cmf,
+                                   amrex::Vector<amrex::Real> const& ct,
+                                   amrex::Vector<amrex::MultiFab*> const& fmf,
+                                   amrex::Vector<amrex::Real> const& ft,
+                                   int icomp, int ncomp, amrex::Interpolater* mapper,
+                                   int bccomp);
+
+    /** \brief Two-level fill of a 3D field: fill_two_levels_gathered where it applies, else
+     *         amrex::FillPatchTwoLevels; with remora.cf_3d_fill_cache = 2 the two are
+     *         compared */
+    void fill_two_levels (int lev, amrex::Real time, amrex::MultiFab& mf,
+                          amrex::Vector<amrex::MultiFab*> const& crse_src,
+                          amrex::Vector<amrex::MultiFab*> const& cmf,
+                          amrex::Vector<amrex::Real> const& ct,
+                          amrex::Vector<amrex::MultiFab*> const& fmf,
+                          amrex::Vector<amrex::Real> const& ft,
+                          int icomp, int ncomp, amrex::Interpolater* mapper, int bccomp);
+
     /** \brief Start (on) or end (off) a stretch over which level crse_lev does not change,
      *         so that coarse_for_interp can hand out the same coarse data again */
     void freeze_coarse_level (int crse_lev, bool on);
@@ -2254,6 +2277,13 @@ private:
      *         included. The parent's interface flux (cf_interface_flux) follows the same
      *         setting. Subcycled driver only. */
     int cf_2d_fill_cache = 1;
+    /** \brief the two-level fills of 3D fields while the parent is frozen. 0: each fill
+     *         copies the parent's data onto its coarse patch (amrex::FillPatchTwoLevels).
+     *         1 (default): the copy is made once per parent field and patch layout during the
+     *         freeze and kept, and each fill interpolates in time from it; bitwise identical.
+     *         2: as 1, but also fill afresh and abort on any difference. Needs
+     *         remora.cf_2d_fill_cache > 0, which keeps the frozen parent's data. */
+    int cf_3d_fill_cache = 1;
     /** \brief one cached two-level fill: the values it leaves in the ghost cells it writes
      *         (mask), per component, with the fill time and coarse generation of each */
     struct CF2DCache {
@@ -2283,7 +2313,24 @@ private:
         bool exchanged = false;
         bool ready = false;
         std::unique_ptr<amrex::MultiFab> copy;
+        /** \brief the interpolation-ready data copied onto the coarse patch of a fine layout
+         *         (fill_two_levels_gathered), all components, one per patch layout */
+        struct Gathered {
+            amrex::BoxArray ba;
+            amrex::DistributionMapping dm;
+            amrex::IntVect src_ghost;
+            std::unique_ptr<amrex::MultiFab> mf;
+        };
+        amrex::Vector<Gathered> gathered;
     };
+    /** \brief the coarse patch of e's data for layout (ba, dm), copied with src_ghost coarse
+     *         ghost cells the first time it is asked for during the freeze */
+    const amrex::MultiFab& gathered_coarse_patch (int crse_lev, CrseInterpEntry& e,
+                                                  const amrex::MultiFab& crse,
+                                                  const amrex::BoxArray& ba,
+                                                  const amrex::DistributionMapping& dm,
+                                                  amrex::FabFactory<amrex::FArrayBox> const& fact,
+                                                  const amrex::IntVect& src_ghost);
     /** \brief per coarse level: whether it is frozen (see freeze_coarse_level), and the
      *         entries coarse_for_interp has made since */
     amrex::Vector<int> crse_frozen;

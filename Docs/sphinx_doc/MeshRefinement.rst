@@ -496,6 +496,15 @@ fill. Other domains need no copy and keep only the record of which fields were e
 
 The ``*_cf_fill_cache_check`` regression tests run with 2.
 
+The two-level fills of 3D fields also copy the parent's data onto a coarse patch laid out
+over the fine level's ghost cells before interpolating it. While the parent is frozen that
+copy comes out the same on every fill, so ``remora.cf_3d_fill_cache`` keeps it, one per
+parent field and patch layout, until the parent thaws. A fill at a time inside the parent's
+step interpolates in time on the kept patches, with the same weights as the copy it
+replaces, so the results are bitwise identical. 0 copies on every fill, 1 (the default)
+keeps the copies, and 2 keeps them and also fills afresh each time, aborting on any
+difference. It needs ``remora.cf_2d_fill_cache`` above 0 and the subcycled driver.
+
 Example
 -------
 
