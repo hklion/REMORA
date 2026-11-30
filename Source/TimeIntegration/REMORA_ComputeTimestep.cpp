@@ -6,6 +6,16 @@
 
 using namespace amrex;
 
+namespace {
+/**
+ * Barotropic Courant number sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) above which the fast step
+ * is likely unstable. Measured, not derived: the three-level Advection case under the lockstep
+ * driver (Advection_3L_lockstep_plotint) is stable at 1.74 on its finest level and fails at
+ * 2.17. remora.cfl, which the time step estimate applies, is far more conservative.
+ */
+constexpr Real fast_step_courant_limit = Real(1.7);
+}
+
 /**
  * Report the per-level timestep hierarchy: nsubsteps[lev] baroclinic steps per parent step,
  * each subdivided ndtfast times. Must follow ComputeDt, since dt is seeded to
@@ -104,9 +114,9 @@ REMORA::ComputeDt ()
 }
 
 /**
- * Warn when remora.fixed_dt gives some level a barotropic step beyond the gravity wave limit
- * estTimeStep would hold it to: a fast step dt_lev / ndtfast whose Courant number
- * sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) exceeds remora.cfl. dt_lev is the step the level
+ * Warn when remora.fixed_dt gives some level a fast step that is likely unstable: one whose
+ * barotropic Courant number sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) exceeds
+ * fast_step_courant_limit. dtfast is dt_lev / ndtfast, where dt_lev is the step the level
  * takes: fixed_dt divided by the substep counts of the levels down to it, so under the lockstep
  * driver or remora.dt_ref_ratio = 1 every level takes the level-0 step. Each level is checked
  * once per layout, the first time ComputeDt sees it, so a level added or remade by a regrid is
@@ -136,20 +146,24 @@ REMORA::warn_unstable_fixed_dt ()
 
         // A level whose grids move every regrid would otherwise repeat the same warning
         const Real courant = dt_lev / Real(ndtfast) * inv_bt;
-        if (courant <= cfl || courant == fixed_dt_warned_courant[lev]) { continue; }
+        if (courant <= fast_step_courant_limit || courant == fixed_dt_warned_courant[lev]) {
+            continue;
+        }
         fixed_dt_warned_courant[lev] = courant;
 
-        // dt_lev / fixed_dt is the share of the level-0 step this level takes
-        const int  ndtfast_needed = static_cast<int>(std::ceil(dt_lev * inv_bt / cfl));
-        const Real fixed_dt_max   = cfl * Real(ndtfast) / inv_bt * (fixed_dt / dt_lev);
+        // Either change brings the level's Courant number to at most the limit. dt_lev /
+        // fixed_dt is the share of the level-0 step this level takes.
+        const int  ndtfast_needed = static_cast<int>(
+            std::ceil(dt_lev * inv_bt / fast_step_courant_limit));
+        const Real fixed_dt_max   = fast_step_courant_limit * Real(ndtfast) / inv_bt
+                                  * (fixed_dt / dt_lev);
         amrex::Print() << std::setprecision(3)
-                       << "WARNING: remora.fixed_dt is beyond the gravity wave limit: the fast"
-                       << " step of " << dt_lev / Real(ndtfast) << " s gives a barotropic"
-                       << " Courant number of " << courant << " on level " << lev
-                       << ", above remora.cfl = " << cfl << ". The barotropic mode may grow"
-                       << " until the run fails. Set remora.ndtfast to at least "
-                       << ndtfast_needed << ", or remora.fixed_dt to at most " << fixed_dt_max
-                       << "." << std::endl;
+                       << "WARNING: remora.fixed_dt is likely unstable: the fast step of "
+                       << dt_lev / Real(ndtfast) << " s gives a barotropic Courant number of "
+                       << courant << " on level " << lev << ", above " << fast_step_courant_limit
+                       << ", past which the barotropic step tends to grow from roundoff until"
+                       << " the run fails. Set remora.ndtfast to at least " << ndtfast_needed
+                       << ", or remora.fixed_dt to at most " << fixed_dt_max << "." << std::endl;
     }
 }
 

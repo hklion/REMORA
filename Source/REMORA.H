@@ -441,7 +441,7 @@ public:
     /** \brief Largest sqrt(g*|h|) * sqrt(pm^2 + pn^2) over the wet cells of a level */
     amrex::Real max_gravity_wave_rate (int lev) const;
 
-    /** \brief Warn when remora.fixed_dt is beyond the gravity wave limit on some level */
+    /** \brief Warn when remora.fixed_dt gives some level a likely unstable fast step */
     void warn_unstable_fixed_dt ();
 
     /** \brief Interface for advancing the data at one level by one "slow" timestep */
