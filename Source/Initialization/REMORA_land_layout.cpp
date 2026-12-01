@@ -63,14 +63,19 @@ bool morton_less (const IntVect& a, const IntVect& b)
 }
 
 /**
- * The cut of the remora.load_balance = sfc mapping: the boxes in AMReX's space-filling-curve
- * order, cut into nprocs consecutive pieces whose heaviest weighs as little as any such cut
- * allows. With no more boxes than pieces each box is a piece of its own, which reaches the
- * least possible maximum, the heaviest box. Otherwise every piece takes at least one box, and of
- * the cuts that keep the maximum, each piece ends where the weight left is shared most evenly.
- * AMReX's own cut walks the curve once and closes a piece as soon as it reaches the mean weight,
- * taking back its last box whenever the pieces so far exceed the mean; when boxes differ in size
- * this often leaves one piece a box or more above the rest.
+ * The cut of the remora.load_balance = sfc mapping.
+ *
+ * The boxes are taken in AMReX's space-filling-curve order and cut into nprocs consecutive
+ * pieces. Of all such cuts, this one makes the heaviest piece as light as possible.
+ *
+ * - With no more boxes than pieces, each box is a piece of its own. That reaches the least
+ *   possible maximum, the heaviest box.
+ * - Otherwise every piece takes at least one box. Among the cuts that keep the least maximum,
+ *   each piece ends where the weight left is shared most evenly.
+ *
+ * AMReX's own cut walks the curve once and closes a piece once it reaches the mean weight. It
+ * takes back the last box whenever the pieces so far are above the mean. When boxes differ in
+ * size, this often leaves one piece a box or more above the rest.
  *
  * @param[in] ba      boxes to distribute
  * @param[in] wgts    weight of each box
@@ -80,22 +85,30 @@ bool morton_less (const IntVect& a, const IntVect& b)
 std::vector<int> sfc_cut (const BoxArray& ba, const std::vector<Long>& wgts, int nprocs)
 {
     const int N = static_cast<int>(ba.size());
+
+    // A box's place on the curve is its lower corner's
     std::vector<IntVect> corner(N);
     for (int n = 0; n < N; ++n) {
         const Box bx = ba[n];
         corner[n] = bx.smallEnd();
     }
+
+    // order[n] is the n-th box along the curve
     std::vector<int> order(N);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&] (int a, int b) {
         return morton_less(corner[a], corner[b]);
     });
+
+    // Fewer boxes than pieces: one box per piece, and the pieces past N stay empty
     std::vector<int> piece(N, 0);
     if (N <= nprocs) {
         for (int n = 0; n < N; ++n) { piece[order[n]] = n; }
         return piece;
     }
 
+    // pre[n] is the weight of the first n boxes along the curve, so a piece of boxes j to e-1
+    // weighs pre[e] - pre[j]
     std::vector<Long> pre(N+1, 0);
     Long wmax = 0;
     for (int n = 0; n < N; ++n) {
@@ -103,57 +116,83 @@ std::vector<int> sfc_cut (const BoxArray& ba, const std::vector<Long>& wgts, int
         wmax = std::max(wmax, wgts[order[n]]);
     }
 
-    // For pieces of at most cap: nxt[j] ends the longest piece starting at box j, and
-    // need[j] is the fewest pieces boxes j to N-1 take (filling each in turn is optimal)
+    // For a cap on the weight of a piece:
+    // - nxt[j] is where the longest piece starting at box j ends (one past its last box);
+    // - need[j] is the fewest pieces that hold boxes j to N-1.
+    // Filling each piece as far as the cap allows, in turn, gives that fewest number.
     std::vector<int> nxt(N+1, N), need(N+1, 0);
     auto count_pieces = [&] (Long cap) {
+        // The end only moves forward as the start does, so one pass finds every nxt
         int e = 0;
         for (int j = 0; j < N; ++j) {
             e = std::max(e, j);
             while (e < N && pre[e+1] - pre[j] <= cap) { ++e; }
             nxt[j] = e;
         }
+        // Counted from the end of the curve back
         for (int j = N-1; j >= 0; --j) { need[j] = 1 + need[nxt[j]]; }
     };
+
+    // Binary search for the smallest cap that needs no more than nprocs pieces.
+    // No cap below the heaviest box can work, and the total always does.
     Long lo = wmax, hi = std::max(pre[N], wmax);
     while (lo < hi) {
         const Long mid = lo + (hi - lo) / 2;
         count_pieces(mid);
         if (need[0] <= nprocs) { hi = mid; } else { lo = mid + 1; }
     }
+    // Leave nxt and need set for the cap found
     count_pieces(lo);
 
-    // Piece p, starting at box j, ends at some e in [elo, ehi]: after at least one box, early
-    // enough to leave a box for each later piece, no later than cap allows, and where the boxes
-    // after it fit into the later pieces. The longest piece that leaves a box for each later
-    // piece always qualifies: the boxes after it need at most one piece per box, and if it is as
-    // long as cap allows, one piece fewer than those from j. need is nonincreasing and pre
-    // nondecreasing, so both searches are binary; of the ends nearest the even share, the first.
+    // Lay the pieces out along the curve. Piece p starts at box j and may end at any e in
+    // [elo, ehi], where e:
+    // - comes after at least one box (e > j);
+    // - leaves a box for each later piece (e <= N - later);
+    // - stays within the cap (e <= nxt[j]);
+    // - leaves boxes that fit in the later pieces (need[e] <= later).
+    // That range is never empty: the longest piece that leaves a box for each later piece
+    // always qualifies.
     int j = 0;
     for (int p = 0; p < nprocs; ++p) {
         const int later = nprocs - p - 1;
         const int ehi = std::min(nxt[j], N - later);
+
+        // need is nonincreasing, so the first end that leaves few enough pieces is found by
+        // binary search
         const int elo = static_cast<int>(std::partition_point(need.begin() + j + 1,
                                                               need.begin() + ehi,
                             [=] (int n) { return n > later; }) - need.begin());
+
+        // The even share: what this piece would weigh if the weight left were split equally
+        // among this and the later pieces
         const double target = double(pre[j]) + double(pre[N] - pre[j]) / double(nprocs - p);
-        // First end whose prefix reaches the target, and the first end with the prefix before it
+
+        // pre is nondecreasing, so both candidates are found by binary search:
+        // - above, the first end in range whose prefix reaches the target;
         auto first = pre.begin() + elo;
         const int above = static_cast<int>(
             std::lower_bound(first, pre.begin() + ehi + 1, target,
                              [] (Long a, double t) { return double(a) < t; }) - pre.begin());
         int e = above;
         if (above > elo) {
+            // - below, the first end with the prefix just under the target. Zero-weight boxes
+            //   repeat a prefix, and the earliest such end is taken.
             const int below = static_cast<int>(
                 std::lower_bound(first, pre.begin() + above, pre[above-1]) - pre.begin());
+            // Take whichever is nearer the target, below on a tie, and below when no end in
+            // range reaches the target
             if (above > ehi || std::abs(double(pre[below]) - target)
                                <= std::abs(double(pre[above]) - target)) {
                 e = below;
             }
         }
+
+        // Boxes j to e-1 form piece p; the next piece starts at e
         for (int n = j; n < e; ++n) { piece[order[n]] = p; }
         j = e;
     }
+
+    // Every box has been placed
     AMREX_ALWAYS_ASSERT(j == N);
     return piece;
 }
