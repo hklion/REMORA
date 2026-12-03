@@ -14,6 +14,8 @@
 
 #include <AMReX_buildInfo.H>
 
+#include <limits>
+
 using namespace amrex;
 
 amrex::Real REMORA::startCPUTime        = zero;
@@ -3357,7 +3359,10 @@ void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst,
                 sum += o(ii,jj,k,n) * m(ii,jj,0);
                 cnt += w;
             }
-            a(i,j,k,n) = (cnt > amrex::Real(0.0)) ? sum / cnt : o(i,j,k,n);
+            // The floor keeps the division finite on the all-land branch, which optimized
+            // GCC builds evaluate too; a nonzero count is never below it.
+            const amrex::Real mean = sum / amrex::max(cnt, std::numeric_limits<amrex::Real>::min());
+            a(i,j,k,n) = (cnt > amrex::Real(0.0)) ? mean : o(i,j,k,n);
         });
     }
 }
