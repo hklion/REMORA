@@ -1,6 +1,21 @@
 #include <REMORA.H>
 
+#include <limits>
+
 using namespace amrex;
+
+namespace {
+// a+b for the harmonic means 2ab/(a+b) below. They are used only where 2ab > eps, so a and b
+// have the same sign and this equals a+b. It is never zero, because optimized GCC builds
+// (AMReX adds -fno-trapping-math) also compute a guarded division where its guard is false,
+// and 0/0 there would stop a run with amrex.fpe_trap_invalid on.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+Real same_sign_sum (Real a, Real b)
+{
+    return amrex::Math::copysign(amrex::Math::abs(a) + amrex::Math::abs(b)
+                                 + std::numeric_limits<Real>::min(), a);
+}
+}
 
 /**
  * @param[in   ] phi_bx   tilebox
@@ -90,11 +105,8 @@ REMORA::prsgrd (const Box& phi_bx, const Box& phi_gbx,
     {
         const int k = N - kk;
         Real cff= k>0 ? two*dR(i,j,k)*dR(i,j,k-1) : two*dR(i,j,k)*dR(i,j,k);
-        if (cff>eps) {
-            dR(i,j,k)= k>0 ? cff/(dR(i,j,k)+dR(i,j,k-1)) : cff/(dR(i,j,k)+dR(i,j,k));
-        } else {
-            dR(i,j,k)=zero;
-        }
+        Real sum = k>0 ? same_sign_sum(dR(i,j,k),dR(i,j,k-1)) : same_sign_sum(dR(i,j,k),dR(i,j,k));
+        dR(i,j,k)= cff>eps ? cff/sum : zero;
         dZ(i,j,k)= k>0 ? two*dZ(i,j,k)*dZ(i,j,k-1)/(dZ(i,j,k)+dZ(i,j,k-1)) :
                          two*dZ(i,j,k)*dZ(i,j,k)/(dZ(i,j,k)+dZ(i,j,k));
     });
@@ -135,19 +147,11 @@ REMORA::prsgrd (const Box& phi_bx, const Box& phi_gbx,
     [=] AMREX_GPU_DEVICE (int i, int j, int k)
     {
         Real cff= two*aux(i,j,k)*aux(i+1,j,k);
-        if (cff>eps) {
-            Real cff1= one/(aux(i+1,j,k)+aux(i,j,k));
-            dZx(i,j,k)=cff*cff1;
-        } else {
-            dZx(i,j,k)=zero;
-        }
-        Real cff1= two*FC(i,j,k)*FC(i+1,j,k);
-        if (cff1>eps) {
-            Real cff2= one/(FC(i,j,k)+FC(i+1,j,k));
-            dRx(i,j,k)=cff1*cff2;
-        } else {
-            dRx(i,j,k)=zero;
-        }
+        Real cff1= one/same_sign_sum(aux(i+1,j,k),aux(i,j,k));
+        dZx(i,j,k)= cff>eps ? cff*cff1 : zero;
+        Real cff2= two*FC(i,j,k)*FC(i+1,j,k);
+        Real cff3= one/same_sign_sum(FC(i,j,k),FC(i+1,j,k));
+        dRx(i,j,k)= cff2>eps ? cff2*cff3 : zero;
     });
 
     //This should be nodal aux and FC need wider boxes above
@@ -176,19 +180,11 @@ REMORA::prsgrd (const Box& phi_bx, const Box& phi_gbx,
     ParallelFor(phi_bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
     {
         Real cff= two*aux(i,j,k)*aux(i,j+1,k);
-        if (cff>eps) {
-            Real cff1= one/(aux(i,j+1,k)+aux(i,j,k));
-            dZx(i,j,k)=cff*cff1;
-        } else {
-            dZx(i,j,k)=zero;
-        }
-        Real cff1= two*FC(i,j,k)*FC(i,j+1,k);
-        if (cff1>eps) {
-            Real cff2= one/(FC(i,j,k)+FC(i,j+1,k));
-            dRx(i,j,k)=cff1*cff2;
-        } else {
-            dRx(i,j,k)=zero;
-        }
+        Real cff1= one/same_sign_sum(aux(i,j+1,k),aux(i,j,k));
+        dZx(i,j,k)= cff>eps ? cff*cff1 : zero;
+        Real cff2= two*FC(i,j,k)*FC(i,j+1,k);
+        Real cff3= one/same_sign_sum(FC(i,j,k),FC(i,j+1,k));
+        dRx(i,j,k)= cff2>eps ? cff2*cff3 : zero;
     });
 
     //This should be nodal aux and FC need wider boxes above
