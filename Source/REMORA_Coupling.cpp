@@ -795,15 +795,20 @@ REMORA::ApplyAtmosphericStates (const Vector<MultiFab*>& states, Real /*time*/)
  * \brief Fills a driver-supplied surface field on every level above 0 by interpolation
  *        from the level below, the way levels above 0 get NetCDF surface forcing.
  *
- * The driver exchanges fields on level 0 only.
+ * The driver exchanges fields on level 0 only. FillCoarsePatch gives the components it
+ * fills consecutive boundary records starting at the one it is given, and only the first
+ * of those is foextrap_bc(), so each component is filled on its own, through a
+ * single-component alias (FillCoarsePatch reads coarse component 0).
  */
 void
 REMORA::fill_finer_levels_from_driver (Vector<std::unique_ptr<MultiFab>>& mf_vec)
 {
     for (int lev = 1; lev <= finest_level; ++lev) {
-        if (mf_vec[lev] != nullptr && mf_vec[lev-1] != nullptr) {
-            FillCoarsePatch(lev, t_new[lev], mf_vec[lev].get(), mf_vec[lev-1].get(),
-                            foextrap_bc());
+        if (mf_vec[lev] == nullptr || mf_vec[lev-1] == nullptr) { continue; }
+        for (int n = 0; n < mf_vec[lev]->nComp(); ++n) {
+            MultiFab fine_n(*mf_vec[lev], amrex::make_alias, n, 1);
+            MultiFab crse_n(*mf_vec[lev-1], amrex::make_alias, n, 1);
+            FillCoarsePatch(lev, t_new[lev], &fine_n, &crse_n, foextrap_bc());
         }
     }
 }
