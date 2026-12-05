@@ -496,6 +496,15 @@ fill. Other domains need no copy and keep only the record of which fields were e
 
 The ``*_cf_fill_cache_check`` regression tests run with 2.
 
+Three passes on a fine level write only cells along the coarse-fine interface: the masked
+copy of the saved ghost values, the copy of the kept ``FillSet`` values, and, whatever
+``remora.cf_2d_fill_cache`` is, the copy of the filled time level into the other time levels
+in the coarse-fine ghost cells (``remora.cf_fill_all_kcomp``). Each loops over a list of the
+cells it writes in each fine box instead of over the whole box, so its cost grows with the
+length of the interface rather than with the area of the fine boxes. The lists are built
+from the corresponding masks after each change of grid layout (the one for ``FillSet`` on
+its first use afterwards), at a one-time cost that grows with the area of the fine boxes.
+
 Example
 -------
 

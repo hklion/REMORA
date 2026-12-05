@@ -1,0 +1,74 @@
+#ifndef REMORA_KPP_H_
+#define REMORA_KPP_H_
+
+#include "REMORA_Constants.H"
+
+#include <AMReX_GpuQualifiers.H>
+#include <AMReX_REAL.H>
+
+#include <cmath>
+
+/**
+ * Parameters and pointwise formulas of the Large, McWilliams and Doney (1994) K-profile
+ * parameterization (KPP) of vertical mixing, as ROMS implements it in lmd_vmix.F, lmd_skpp.F
+ * and lmd_bkpp.F. The parameters are those this code reads, with the values and names
+ * of ROMS mod_scalars.F, where they are fixed rather than read from the input file.
+ */
+namespace kpp {
+
+// Flux profiles in their 1/3 power law regimes, for momentum (m) and tracers (s), and the
+// stability parameter zeta at which those regimes begin (lmd_skpp.F, lmd_bkpp.F)
+constexpr amrex::Real lmd_am      = amrex::Real(1.257);
+constexpr amrex::Real lmd_cm      = amrex::Real(8.36);
+constexpr amrex::Real lmd_as      = amrex::Real(-28.86);
+constexpr amrex::Real lmd_cs      = amrex::Real(98.96);
+constexpr amrex::Real lmd_zetam   = amrex::Real(-0.2);
+constexpr amrex::Real lmd_zetas   = amrex::Real(-1.0);
+
+} // namespace kpp
+
+/** Turbulent velocity scales of the KPP boundary layer for momentum (wm) and tracers (ws) [m/s] */
+struct KPPVelocityScales {
+    amrex::Real wm;
+    amrex::Real ws;
+};
+
+/**
+ * Turbulent velocity scales wm and ws of Large et al. (1994), Eqs. (B1)-(B2), at a distance
+ * dist from the boundary. ROMS writes this inline in lmd_skpp.F and lmd_bkpp.F.
+ * It is stable for a nonnegative buoyancy flux, and uses the 1/3 power law below
+ * zeta = lmd_zetam (momentum) or lmd_zetas (tracers).
+ *
+ * @param[in   ] dist   distance from the boundary [m]: sigma*hbl in Large et al. (1994), where
+ *                      sigma is a fraction of the boundary layer depth hbl. ROMS calls this
+ *                      distance sigma.
+ * @param[in   ] bflux  buoyancy flux driving the layer [m2/s3], negative when destabilizing
+ * @param[in   ] ustar  friction velocity [m/s]
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+KPPVelocityScales
+kpp_velocity_scales (amrex::Real dist, amrex::Real bflux, amrex::Real ustar)
+{
+    using amrex::Real;
+    using namespace kpp;
+    // The offset keeps zetapar finite at zero stress, where the scales are zero under stable
+    // forcing and take their free-convection 1/3 law values under unstable forcing
+    const Real ustar3 = ustar * ustar * ustar;
+    const Real zetahat = vonKar * dist * bflux;
+    const Real zetapar = zetahat / (ustar3 + Real(1.0e-20));
+    KPPVelocityScales w;
+    if (zetahat >= Real(0.0)) {
+        w.wm = vonKar * ustar / (Real(1.0) + Real(5.0) * zetapar);
+        w.ws = w.wm;
+    } else {
+        w.wm = (zetapar > lmd_zetam)
+            ? vonKar * ustar * std::pow(Real(1.0) - Real(16.0) * zetapar, Real(0.25))
+            : vonKar * std::pow(lmd_am * ustar3 - lmd_cm * zetahat, third);
+        w.ws = (zetapar > lmd_zetas)
+            ? vonKar * ustar * std::sqrt(Real(1.0) - Real(16.0) * zetapar)
+            : vonKar * std::pow(lmd_as * ustar3 - lmd_cs * zetahat, third);
+    }
+    return w;
+}
+
+#endif

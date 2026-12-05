@@ -11,6 +11,7 @@
 
 #include <REMORA_Constants.H>
 #include <REMORA_DateClock.H>
+#include <REMORA_Shortwave.H>
 #include "REMORA_IndexDefines.H"
 
 /** \brief Type of coupling between levels in AMR */
@@ -83,6 +84,11 @@ enum class SMFluxType {
     analytic, netcdf
 };
 
+/** \brief Boundary tidal forcing */
+enum class TideType {
+    none, netcdf
+};
+
 /** \brief surface wind */
 enum class WindType {
     analytic, netcdf
@@ -105,12 +111,6 @@ enum class BulkFluxScheme {
 /** \brief harmonic mixing; which surfaces to calculate along */
 enum class HarmonicMixingType {
     s, geopotential
-};
-
-/** \brief Jerlov (1968) water type, which sets the shortwave absorption profile:
- *  the oceanic types I to III and the coastal types 1C to 7C, as in ROMS */
-enum class JerlovType {
-    I, IA, IB, II, III, C1, C3, C5, C7
 };
 
 struct SolverChoice {
@@ -181,6 +181,26 @@ struct SolverChoice {
 
         pp.queryAdd("use_curvilinear_grid", use_curvilinear_grid);
 
+        std::string tide_type_string = "none";
+        pp.queryAdd("tide_type", tide_type_string);
+        if (amrex::toLower(tide_type_string) == "none") {
+            tide_type = TideType::none;
+        } else if (amrex::toLower(tide_type_string) == "netcdf") {
+            tide_type = TideType::netcdf;
+        } else {
+            amrex::Abort("remora.tide_type must be none or netcdf");
+        }
+        pp.queryAdd("nc_tide_file", nc_tide_file);
+        if (tide_type == TideType::netcdf) {
+#ifdef REMORA_USE_NETCDF
+            if (nc_tide_file.empty()) {
+                amrex::Abort("remora.tide_type = netcdf requires remora.nc_tide_file");
+            }
+#else
+            amrex::Abort("remora.tide_type = netcdf requires a PnetCDF build");
+#endif
+        }
+
         // Whether to do rivers. By default, rivers are temp and salt sources. Rivers
         // have to be momentum sources.
         pp.queryAdd("do_rivers", do_rivers);
@@ -247,40 +267,19 @@ struct SolverChoice {
         pp.queryAdd("bulk_fluxes",bulk_fluxes);
         pp.queryAdd("shortwave_penetration", shortwave_penetration);
         {
-            // Fraction of the surface shortwave reaching depth d is
-            // jerlov_r1*exp(-d/jerlov_mu1) + (1-jerlov_r1)*exp(-d/jerlov_mu2),
-            // with the coefficients of ROMS lmd_swfrac
             std::string jerlov_string = "I";
             pp.queryAdd("jerlov_type", jerlov_string);
             const std::string jt = amrex::toLower(jerlov_string);
-            if (jt == "i") {
-                jerlov_type = JerlovType::I;
-                jerlov_r1 = amrex::Real(0.58); jerlov_mu1 = amrex::Real(0.35); jerlov_mu2 = amrex::Real(23.0);
-            } else if (jt == "ia") {
-                jerlov_type = JerlovType::IA;
-                jerlov_r1 = amrex::Real(0.62); jerlov_mu1 = amrex::Real(0.6);  jerlov_mu2 = amrex::Real(20.0);
-            } else if (jt == "ib") {
-                jerlov_type = JerlovType::IB;
-                jerlov_r1 = amrex::Real(0.67); jerlov_mu1 = amrex::Real(1.0);  jerlov_mu2 = amrex::Real(17.0);
-            } else if (jt == "ii") {
-                jerlov_type = JerlovType::II;
-                jerlov_r1 = amrex::Real(0.77); jerlov_mu1 = amrex::Real(1.5);  jerlov_mu2 = amrex::Real(14.0);
-            } else if (jt == "iii") {
-                jerlov_type = JerlovType::III;
-                jerlov_r1 = amrex::Real(0.78); jerlov_mu1 = amrex::Real(1.4);  jerlov_mu2 = amrex::Real(7.9);
-            } else if (jt == "1c") {
-                jerlov_type = JerlovType::C1;
-                jerlov_r1 = amrex::Real(0.57); jerlov_mu1 = amrex::Real(0.42); jerlov_mu2 = amrex::Real(5.13);
-            } else if (jt == "3c") {
-                jerlov_type = JerlovType::C3;
-                jerlov_r1 = amrex::Real(0.57); jerlov_mu1 = amrex::Real(0.37); jerlov_mu2 = amrex::Real(3.54);
-            } else if (jt == "5c") {
-                jerlov_type = JerlovType::C5;
-                jerlov_r1 = amrex::Real(0.57); jerlov_mu1 = amrex::Real(0.33); jerlov_mu2 = amrex::Real(2.34);
-            } else if (jt == "7c") {
-                jerlov_type = JerlovType::C7;
-                jerlov_r1 = amrex::Real(0.55); jerlov_mu1 = amrex::Real(0.00468592); jerlov_mu2 = amrex::Real(1.51);
-            } else {
+            if      (jt == "i")   { jerlov_type = JerlovType::I; }
+            else if (jt == "ia")  { jerlov_type = JerlovType::IA; }
+            else if (jt == "ib")  { jerlov_type = JerlovType::IB; }
+            else if (jt == "ii")  { jerlov_type = JerlovType::II; }
+            else if (jt == "iii") { jerlov_type = JerlovType::III; }
+            else if (jt == "1c")  { jerlov_type = JerlovType::C1; }
+            else if (jt == "3c")  { jerlov_type = JerlovType::C3; }
+            else if (jt == "5c")  { jerlov_type = JerlovType::C5; }
+            else if (jt == "7c")  { jerlov_type = JerlovType::C7; }
+            else {
                 amrex::Abort("remora.jerlov_type must be I, IA, IB, II, III, 1C, 3C, 5C or 7C");
             }
         }
@@ -978,12 +977,8 @@ struct SolverChoice {
     // Absorb the shortwave part of the surface heat flux over depth with a Jerlov
     // double-exponential profile (ROMS SOLAR_SOURCE), instead of all in the top cell
     bool        shortwave_penetration = false;
-    // Jerlov water type and its absorption coefficients: fraction r1 decays over
-    // mu1 [m], the rest over mu2 [m]
+    // Jerlov water type, whose coefficients jerlov_coefficients gives
     JerlovType  jerlov_type           = JerlovType::I;
-    amrex::Real jerlov_r1             = amrex::Real(0.58);
-    amrex::Real jerlov_mu1            = amrex::Real(0.35);
-    amrex::Real jerlov_mu2            = amrex::Real(23.0);
     // The COARE version of the bulk flux's Charnock parameter and scalar roughness
     // lengths: coare30 (Fairall et al. 2003; ROMS with COARE_30 defined) or coare35
     // (Edson et al. 2013; ROMS's default). The rest of the bulk flux follows myROMS
@@ -1229,6 +1224,9 @@ struct SolverChoice {
     bool do_any_clim_nudg = false;
 
     bool boundary_from_netcdf = false;
+
+    TideType tide_type = TideType::none;
+    std::string nc_tide_file;
 };
 
 #endif
