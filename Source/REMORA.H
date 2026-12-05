@@ -291,6 +291,8 @@ public:
      * leaves the downstream salt_old multiplication to setup_step().
      */
     void ApplyAtmosphericFluxes (const amrex::Vector<amrex::MultiFab*>& states, amrex::Real time);
+    //! Fill a driver-supplied surface field on levels above 0 from the level below
+    void fill_finer_levels_from_driver (amrex::Vector<std::unique_ptr<amrex::MultiFab>>& mf_vec);
     //! Latch so the flux validation block prints once per run unless remora.v >= 1
     bool m_reported_atm_flux_validation = false;
     //! Worst wet surface temperature extremes (K) and NaN count already warned about;
