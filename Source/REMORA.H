@@ -162,26 +162,27 @@ public:
     // need exact copy semantics, promote these to expose IndexType/ngrow
     // explicitly or return the underlying MultiFab pointer/reference instead.
     void GetAtmosToOceanRhoLayout (amrex::BoxArray& ba,
-                                   amrex::DistributionMapping& dm) const;
+                                   amrex::DistributionMapping& dm, int lev = 0) const;
     void GetAtmosToOceanUFaceLayout (amrex::BoxArray& ba,
                                      amrex::DistributionMapping& dm) const;
     void GetAtmosToOceanVFaceLayout (amrex::BoxArray& ba,
                                      amrex::DistributionMapping& dm) const;
-    // Returns pointers to level-0 psi-point coordinate MultiFabs (vec_xp/vec_yp)
+    // Returns pointers to a level's psi-point coordinate MultiFabs (vec_xp/vec_yp)
     // used to build atmos->ocean remap weights. Sets both to nullptr if
     // unavailable in the current configuration rather than aborting.
     void GetAtmosToOceanPsiCoordinates (const amrex::MultiFab*& x_psi,
-                                        const amrex::MultiFab*& y_psi) const;
+                                        const amrex::MultiFab*& y_psi, int lev = 0) const;
 
-    // Returns pointers to level-0 psi-point spherical coordinate MultiFabs
-    // (vec_lonp/vec_latp, degrees east/north). These are the corner arrays a
+    // Returns pointers to a level's psi-point spherical coordinate MultiFabs
+    // (vec_lonp/vec_latp, degrees east/north). A finer level interpolates them from
+    // the level below unless it reads its own grid. These are the corner arrays a
     // coupled driver needs when the two solvers do not share a projected
     // Cartesian frame: SCRIP/COAWST likewise remaps in lon/lat and reads
     // lon_psi/lat_psi for spherical ROMS grids (see COAWST
     // Lib/SCRIP_COAWST/read_roms.f). Sets both to nullptr when the grid file
     // carried no spherical coordinates rather than aborting.
     void GetAtmosToOceanPsiLonLat (const amrex::MultiFab*& lon_psi,
-                                   const amrex::MultiFab*& lat_psi) const;
+                                   const amrex::MultiFab*& lat_psi, int lev = 0) const;
 
     // Returns pointers to level-0 rho-point spherical coordinate MultiFabs
     // (vec_lonr/vec_latr, degrees east/north): the cell centers a forcing field
@@ -190,12 +191,12 @@ public:
     void GetRhoLonLat (const amrex::MultiFab*& lon_rho,
                        const amrex::MultiFab*& lat_rho) const;
 
-    // Returns the level-0 wet/dry masks (1 = wet, 0 = land) at rho, u-face,
+    // Returns a level's wet/dry masks (1 = wet, 0 = land) at rho, u-face,
     // and v-face points, used by the driver to exclude land cells from
     // remap destination stencils. Sets pointers to nullptr if unavailable.
     void GetLandSeaMasks (const amrex::MultiFab*& mskr,
                           const amrex::MultiFab*& msku,
-                          const amrex::MultiFab*& mskv) const;
+                          const amrex::MultiFab*& mskv, int lev = 0) const;
 
     /** \brief Init (NOT restart or regrid) */
     void init_only (int lev, amrex::Real time);
@@ -224,12 +225,14 @@ public:
      */
     // dst_land_mask is the ERF land mask (1 = land, 0 = water) on the
     // destination (ERF) layout; destination cells over land are zeroed.
-    // Pass nullptr to skip masking.
+    // Pass nullptr to skip masking. lev is the level whose surface is sent; a level's
+    // temperature already holds the average of the finer levels over it.
     void PackSurfaceState (amrex::Vector<amrex::MultiFab*>& state, amrex::Real time,
                           const amrex::MultiFab* weight_o2a_mf,
                           const amrex::iMultiFab* index_o2a_mf,
                           int max_stencil_size,
-                          const amrex::iMultiFab* dst_land_mask = nullptr);
+                          const amrex::iMultiFab* dst_land_mask = nullptr,
+                          int lev = 0);
 
     /**
      * \brief Remaps the top-level ocean current onto the driver's layout as east and north
@@ -245,12 +248,14 @@ public:
      * @param[in   ] index_o2a_mf      remap source indices; null for a plain copy
      * @param[in   ] max_stencil_size  stencil length of the weights
      * @param[in   ] dst_land_mask     destination land mask (1 = land), or null
+     * @param[in   ] lev               level whose current is sent
      */
     void PackSurfaceCurrents (amrex::MultiFab& east_dst, amrex::MultiFab& north_dst,
                               const amrex::MultiFab* weight_o2a_mf,
                               const amrex::iMultiFab* index_o2a_mf,
                               int max_stencil_size,
-                              const amrex::iMultiFab* dst_land_mask = nullptr);
+                              const amrex::iMultiFab* dst_land_mask = nullptr,
+                              int lev = 0);
 
     /**
      * \brief Receives atmospheric states from the driver and applies unit conversions.
@@ -292,11 +297,45 @@ public:
      * leaves the downstream salt_old multiplication to setup_step().
      */
     void ApplyAtmosphericFluxes (const amrex::Vector<amrex::MultiFab*>& states, amrex::Real time);
-    //! Fill a driver-supplied surface field on levels above 0 from the level below
-    void fill_finer_levels_from_driver (amrex::Vector<std::unique_ptr<amrex::MultiFab>>& mf_vec);
-    //! Fill every driver-supplied surface field on levels above 0 from level 0, and mask the
-    //! fluxes that are masked at an exchange
-    void fill_driver_fields_on_finer_levels ();
+
+    /**
+     * \brief Receives the driver's atmospheric states for several levels.
+     *
+     * states[0] is what ApplyAtmosphericStates takes. states[lev] for a finer level holds
+     * the same lanes remapped onto that level's rho layout (GetAtmosToOceanRhoLayout(lev)),
+     * and coverage[lev], on the same layout, the fraction of each cell the remap covered.
+     * A covered fraction f gives a cell f times its remapped value and 1 - f times the value
+     * interpolated from the level below. Levels past the end of states are filled from the
+     * level below. coverage[0] is not read.
+     */
+    void ApplyAtmosphericStatesOnLevels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& states,
+                                         const amrex::Vector<const amrex::MultiFab*>& coverage,
+                                         amrex::Real time);
+    //! As ApplyAtmosphericStatesOnLevels, for the flux lanes of ApplyAtmosphericFluxes
+    void ApplyAtmosphericFluxesOnLevels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& states,
+                                         const amrex::Vector<const amrex::MultiFab*>& coverage,
+                                         amrex::Real time);
+    //! Put the driver's states on one level, converting units
+    void apply_atmospheric_states_on_level (int lev, const amrex::Vector<amrex::MultiFab*>& states);
+    //! Put the driver's fluxes on one level and assemble the surface fluxes; false if a lane
+    //! or a receiving field is missing
+    bool apply_atmospheric_fluxes_on_level (int lev, const amrex::Vector<amrex::MultiFab*>& states);
+    //! Put the driver's lanes on the finer levels, blending each with the level below by the
+    //! remap's coverage
+    void apply_driver_lanes_on_finer_levels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& lanes,
+                                             const amrex::Vector<const amrex::MultiFab*>& coverage);
+    //! Copy a driver lane into the field that receives it on a level
+    static void copy_driver_lane (int lev, amrex::MultiFab& dst, const amrex::MultiFab& src);
+    //! The field a driver lane is put into on a level, in the current forcing mode
+    amrex::MultiFab* driver_lane_target (int lane, int lev);
+    //! Print the level-0 flux ranges over the wet cells
+    void report_atmospheric_fluxes ();
+    //! Fill a driver-supplied surface field on levels lev_min and up from the level below
+    void fill_finer_levels_from_driver (amrex::Vector<std::unique_ptr<amrex::MultiFab>>& mf_vec,
+                                        int lev_min = 1);
+    //! Fill every driver-supplied surface field on levels lev_min (at least 1) and up from the
+    //! level below, and mask the fluxes that are masked at an exchange
+    void fill_driver_fields_on_finer_levels (int lev_min = 1);
     //! Latch so the flux validation block prints once per run unless remora.v >= 1
     bool m_reported_atm_flux_validation = false;
     //! Worst wet surface temperature extremes (K) and NaN count already warned about;

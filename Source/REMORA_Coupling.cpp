@@ -442,16 +442,16 @@ REMORA::SetDriverAtmosToOceanForcingMode (DriverAtmosForcingMode mode)
 
 void
 REMORA::GetAtmosToOceanRhoLayout (amrex::BoxArray& ba,
-                                  amrex::DistributionMapping& dm) const
+                                  amrex::DistributionMapping& dm, int lev) const
 {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!level0_has_holes(),
         "The atmosphere coupling needs a level 0 that covers the domain; "
         "remora.drop_dry_boxes left boxes out");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !vec_srflx.empty() && vec_srflx[0] != nullptr,
+        lev >= 0 && lev < static_cast<int>(vec_srflx.size()) && vec_srflx[lev] != nullptr,
         "REMORA::GetAtmosToOceanRhoLayout requires post-InitData rho-point forcing storage.");
-    ba = vec_srflx[0]->boxArray();
-    dm = vec_srflx[0]->DistributionMap();
+    ba = vec_srflx[lev]->boxArray();
+    dm = vec_srflx[lev]->DistributionMap();
 }
 
 void
@@ -484,30 +484,30 @@ REMORA::GetAtmosToOceanVFaceLayout (amrex::BoxArray& ba,
 
 void
 REMORA::GetAtmosToOceanPsiCoordinates (const amrex::MultiFab*& x_psi,
-                                       const amrex::MultiFab*& y_psi) const
+                                       const amrex::MultiFab*& y_psi, int lev) const
 {
-    if (vec_xp.empty() || vec_yp.empty() ||
-        vec_xp[0] == nullptr || vec_yp[0] == nullptr) {
+    if (lev < 0 || lev >= static_cast<int>(vec_xp.size()) || lev >= static_cast<int>(vec_yp.size()) ||
+        vec_xp[lev] == nullptr || vec_yp[lev] == nullptr) {
         x_psi = nullptr;
         y_psi = nullptr;
         return;
     }
-    x_psi = vec_xp[0].get();
-    y_psi = vec_yp[0].get();
+    x_psi = vec_xp[lev].get();
+    y_psi = vec_yp[lev].get();
 }
 
 void
 REMORA::GetAtmosToOceanPsiLonLat (const amrex::MultiFab*& lon_psi,
-                                  const amrex::MultiFab*& lat_psi) const
+                                  const amrex::MultiFab*& lat_psi, int lev) const
 {
-    if (vec_lonp.empty() || vec_latp.empty() ||
-        vec_lonp[0] == nullptr || vec_latp[0] == nullptr) {
+    if (lev < 0 || lev >= static_cast<int>(vec_lonp.size()) || lev >= static_cast<int>(vec_latp.size()) ||
+        vec_lonp[lev] == nullptr || vec_latp[lev] == nullptr) {
         lon_psi = nullptr;
         lat_psi = nullptr;
         return;
     }
-    lon_psi = vec_lonp[0].get();
-    lat_psi = vec_latp[0].get();
+    lon_psi = vec_lonp[lev].get();
+    lat_psi = vec_latp[lev].get();
 }
 
 void
@@ -527,11 +527,14 @@ REMORA::GetRhoLonLat (const amrex::MultiFab*& lon_rho,
 void
 REMORA::GetLandSeaMasks (const amrex::MultiFab*& mskr,
                          const amrex::MultiFab*& msku,
-                         const amrex::MultiFab*& mskv) const
+                         const amrex::MultiFab*& mskv, int lev) const
 {
-    mskr = (!vec_mskr.empty() && vec_mskr[0]) ? vec_mskr[0].get() : nullptr;
-    msku = (!vec_msku.empty() && vec_msku[0]) ? vec_msku[0].get() : nullptr;
-    mskv = (!vec_mskv.empty() && vec_mskv[0]) ? vec_mskv[0].get() : nullptr;
+    auto at = [lev] (const Vector<std::unique_ptr<MultiFab>>& v) -> const MultiFab* {
+        return (lev >= 0 && lev < static_cast<int>(v.size()) && v[lev]) ? v[lev].get() : nullptr;
+    };
+    mskr = at(vec_mskr);
+    msku = at(vec_msku);
+    mskv = at(vec_mskv);
 }
 
 /*
@@ -546,11 +549,11 @@ REMORA::PackSurfaceState (Vector<MultiFab*>& state,
                           const amrex::MultiFab* weight_o2a_mf,
                           const amrex::iMultiFab* index_o2a_mf,
                           int max_stencil_size,
-                          const amrex::iMultiFab* dst_land_mask)
+                          const amrex::iMultiFab* dst_land_mask,
+                          int lev)
 {
     BL_PROFILE("REMORA::PackSurfaceState()");
     if (state.empty() || state[SSTIndex] == nullptr) { return; }
-    const int lev = 0;
 
     // REMORA stores temperature in Celsius. Surface is at k=N (top of water column).
     const int k_sfc = cons_new[lev]->boxArray().minimalBox().bigEnd(2);
@@ -576,8 +579,8 @@ REMORA::PackSurfaceState (Vector<MultiFab*>& state,
     // min/max.
     // min/max exclude NaN, so the NaN count is tracked separately. verbose and
     // the reduced values are rank-uniform, so every rank takes the same
-    // branches.
-    if (!vec_mskr.empty() && vec_mskr[lev] != nullptr) {
+    // branches. Level 0 only: a finer level's surface is averaged into level 0's.
+    if (lev == 0 && !vec_mskr.empty() && vec_mskr[lev] != nullptr) {
         MultiFab wet(ba2d, cons_new[lev]->DistributionMap(), 1, 0);
         wet.setVal(zero);
         wet.ParallelCopy(*vec_mskr[lev], 0, 0, 1);
@@ -639,10 +642,10 @@ REMORA::PackSurfaceCurrents (MultiFab& east_dst, MultiFab& north_dst,
                              const MultiFab* weight_o2a_mf,
                              const iMultiFab* index_o2a_mf,
                              int max_stencil_size,
-                             const iMultiFab* dst_land_mask)
+                             const iMultiFab* dst_land_mask,
+                             int lev)
 {
     BL_PROFILE("REMORA::PackSurfaceCurrents()");
-    const int lev = 0;
     const int k_sfc = cons_new[lev]->boxArray().minimalBox().bigEnd(2);
     const BoxArray ba2d = SurfaceSlabLayout(cons_new[lev]->boxArray());
     MultiFab east(ba2d, cons_new[lev]->DistributionMap(), 1, 0);
@@ -692,92 +695,241 @@ REMORA::ApplyAtmosphericStates (const Vector<MultiFab*>& states, Real /*time*/)
     driver_atmos_state_from_driver.fill(false);
     if (finest_level < 0) { return; }
 
+    apply_atmospheric_states_on_level(0, states);
+    fill_driver_fields_on_finer_levels();
+}
+
+void
+REMORA::ApplyAtmosphericStatesOnLevels (const Vector<Vector<MultiFab*>>& states,
+                                        const Vector<const MultiFab*>& coverage, Real /*time*/)
+{
+    BL_PROFILE("REMORA::ApplyAtmosphericStatesOnLevels()");
+    running_with_coupling_driver = true;
+    driver_atmos_forcing_mode = DriverAtmosForcingMode::State;
+    driver_atmos_state_from_driver.fill(false);
+    if (finest_level < 0 || states.empty()) { return; }
+
+    apply_atmospheric_states_on_level(0, states[0]);
+    apply_driver_lanes_on_finer_levels(states, coverage);
+}
+
+/*
+ * \brief Puts the driver's atmospheric states on one level, converting units and turning
+ *        the wind onto the grid's axes.
+ *
+ * Level 0's states are on the driver's layout and only their valid cells are taken. A finer
+ * level's are on the receiving field's own layout and include its ghost cells, which were
+ * filled from the level below, so the conversions cover the ghost cells there too.
+ */
+void
+REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& states)
+{
+    auto ngrow = [lev] (const MultiFab& mf) { return (lev == 0) ? 0 : mf.nGrow(); };
+
     // Wind (m/s), eastward and northward at rho points: turned here onto the grid's axes,
     // which takes both components
-    const bool has_uwind = vec_uwind[0] != nullptr && states.size() > AtmosState::Uwind &&
+    const bool has_uwind = vec_uwind[lev] != nullptr && states.size() > AtmosState::Uwind &&
                            states[AtmosState::Uwind] != nullptr;
-    const bool has_vwind = vec_vwind[0] != nullptr && states.size() > AtmosState::Vwind &&
+    const bool has_vwind = vec_vwind[lev] != nullptr && states.size() > AtmosState::Vwind &&
                            states[AtmosState::Vwind] != nullptr;
-    const bool has_angle = !vec_angler.empty() && vec_angler[0] != nullptr;
+    const bool has_angle = !vec_angler.empty() && vec_angler[lev] != nullptr;
     if (has_uwind != has_vwind && has_angle) {
         amrex::Abort("The coupled driver supplied only one of Uwind and Vwind. They come east and "
                      "north and are rotated onto the grid together, so it must supply both.");
     }
     if (has_uwind) {
-        vec_uwind[0]->ParallelCopy(*states[AtmosState::Uwind], 0, 0, 1);
+        copy_driver_lane(lev, *vec_uwind[lev], *states[AtmosState::Uwind]);
         driver_atmos_state_from_driver[AtmosState::Uwind] = true;
     }
     if (has_vwind) {
-        vec_vwind[0]->ParallelCopy(*states[AtmosState::Vwind], 0, 0, 1);
+        copy_driver_lane(lev, *vec_vwind[lev], *states[AtmosState::Vwind]);
         driver_atmos_state_from_driver[AtmosState::Vwind] = true;
     }
-    // Only the valid cells hold the driver's values until the ghost cells are filled
+    // On level 0 only the valid cells hold the driver's values until the ghost cells are
+    // filled. On a finer level every cell does, so every cell the angle reaches is turned.
     if (has_uwind && has_vwind && has_angle) {
-        rotate_to_grid_axes(*vec_uwind[0], *vec_vwind[0], *vec_angler[0], true);
+        if (lev == 0) {
+            rotate_to_grid_axes(*vec_uwind[lev], *vec_vwind[lev], *vec_angler[lev], true);
+        } else {
+            const IntVect ng = amrex::min(vec_uwind[lev]->nGrowVect(), vec_angler[lev]->nGrowVect());
+            for (MFIter mfi(*vec_uwind[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+                auto const& u = vec_uwind[lev]->array(mfi);
+                auto const& v = vec_vwind[lev]->array(mfi);
+                auto const& a = vec_angler[lev]->const_array(mfi);
+                ParallelFor(mfi.growntilebox(ng), [=] AMREX_GPU_DEVICE (int i, int j, int k)
+                {
+                    const Real e = u(i,j,k), n = v(i,j,k);
+                    latlon_regrid::rotate_to_grid(e, n, a(i,j,0), u(i,j,k), v(i,j,k));
+                });
+            }
+        }
     }
-    if (has_uwind) { vec_uwind[0]->FillBoundary(geom[0].periodicity()); }
-    if (has_vwind) { vec_vwind[0]->FillBoundary(geom[0].periodicity()); }
+    if (has_uwind) { vec_uwind[lev]->FillBoundary(geom[lev].periodicity()); }
+    if (has_vwind) { vec_vwind[lev]->FillBoundary(geom[lev].periodicity()); }
 
     // Atmospheric pressure: Pa → mb (REMORA bulk flux expects mb)
-    if (vec_Pair[0] != nullptr) {
+    if (vec_Pair[lev] != nullptr) {
         if (states.size() > AtmosState::Pair && states[AtmosState::Pair] != nullptr) {
-            vec_Pair[0]->ParallelCopy(*states[AtmosState::Pair], 0, 0, 1);
-            vec_Pair[0]->mult(Real(0.01), 0, 1);
-            vec_Pair[0]->FillBoundary(geom[0].periodicity());
+            copy_driver_lane(lev, *vec_Pair[lev], *states[AtmosState::Pair]);
+            vec_Pair[lev]->mult(Real(0.01), 0, 1, ngrow(*vec_Pair[lev]));
+            vec_Pair[lev]->FillBoundary(geom[lev].periodicity());
             driver_atmos_state_from_driver[AtmosState::Pair] = true;
         }
     }
 
-    // Specific humidity (kg/kg) — no conversion
-    if (vec_qair[0] != nullptr) {
-        if (states.size() > AtmosState::Qair && states[AtmosState::Qair] != nullptr) {
-            vec_qair[0]->ParallelCopy(*states[AtmosState::Qair], 0, 0, 1);
-            vec_qair[0]->FillBoundary(geom[0].periodicity());
-            driver_atmos_state_from_driver[AtmosState::Qair] = true;
-        }
-    }
-
     // Air temperature: K → °C (REMORA stores/uses Celsius internally)
-    if (vec_Tair[0] != nullptr) {
+    if (vec_Tair[lev] != nullptr) {
         if (states.size() > AtmosState::Tair && states[AtmosState::Tair] != nullptr) {
-            vec_Tair[0]->ParallelCopy(*states[AtmosState::Tair], 0, 0, 1);
-            vec_Tair[0]->plus(Real(-273.15), 0, 1);
-            vec_Tair[0]->FillBoundary(geom[0].periodicity());
+            copy_driver_lane(lev, *vec_Tair[lev], *states[AtmosState::Tair]);
+            vec_Tair[lev]->plus(Real(-273.15), 0, 1, ngrow(*vec_Tair[lev]));
+            vec_Tair[lev]->FillBoundary(geom[lev].periodicity());
             driver_atmos_state_from_driver[AtmosState::Tair] = true;
         }
     }
 
-    // Cloud fraction [0-1], rain, SW/LW radiation — no unit conversion
-    if (vec_cloud[0] != nullptr) {
-        if (states.size() > AtmosState::Cloud && states[AtmosState::Cloud] != nullptr) {
-            vec_cloud[0]->ParallelCopy(*states[AtmosState::Cloud], 0, 0, 1);
-            vec_cloud[0]->FillBoundary(geom[0].periodicity());
-            driver_atmos_state_from_driver[AtmosState::Cloud] = true;
+    // Specific humidity (kg/kg), cloud fraction [0-1], rain, SW/LW radiation: no unit
+    // conversion
+    const std::pair<int, Vector<std::unique_ptr<MultiFab>>*> unconverted[] = {
+        {AtmosState::Qair, &vec_qair},   {AtmosState::Cloud, &vec_cloud},
+        {AtmosState::Rain, &vec_rain},   {AtmosState::SWrad, &vec_srflx},
+        {AtmosState::LWrad, &vec_longwave_down},
+    };
+    for (const auto& [lane, mf_vec] : unconverted) {
+        MultiFab* mf = (*mf_vec)[lev].get();
+        if (mf == nullptr) { continue; }
+        if (states.size() > static_cast<std::size_t>(lane) && states[lane] != nullptr) {
+            copy_driver_lane(lev, *mf, *states[lane]);
+            mf->FillBoundary(geom[lev].periodicity());
+            driver_atmos_state_from_driver[lane] = true;
         }
     }
-    if (vec_rain[0] != nullptr) {
-        if (states.size() > AtmosState::Rain && states[AtmosState::Rain] != nullptr) {
-            vec_rain[0]->ParallelCopy(*states[AtmosState::Rain], 0, 0, 1);
-            vec_rain[0]->FillBoundary(geom[0].periodicity());
-            driver_atmos_state_from_driver[AtmosState::Rain] = true;
-        }
-    }
-    if (vec_srflx[0] != nullptr) {
-        if (states.size() > AtmosState::SWrad && states[AtmosState::SWrad] != nullptr) {
-            vec_srflx[0]->ParallelCopy(*states[AtmosState::SWrad], 0, 0, 1);
-            vec_srflx[0]->FillBoundary(geom[0].periodicity());
-            driver_atmos_state_from_driver[AtmosState::SWrad] = true;
-        }
-    }
-    if (vec_longwave_down[0] != nullptr) {
-        if (states.size() > AtmosState::LWrad && states[AtmosState::LWrad] != nullptr) {
-            vec_longwave_down[0]->ParallelCopy(*states[AtmosState::LWrad], 0, 0, 1);
-            vec_longwave_down[0]->FillBoundary(geom[0].periodicity());
-            driver_atmos_state_from_driver[AtmosState::LWrad] = true;
-        }
-    }
+}
 
-    fill_driver_fields_on_finer_levels();
+/*
+ * \brief Copies a driver lane into the field that receives it on a level: on level 0 the
+ *        valid cells from the driver's layout, on a finer level the whole field from a lane
+ *        on the field's own layout.
+ */
+void
+REMORA::copy_driver_lane (int lev, MultiFab& dst, const MultiFab& src)
+{
+    if (lev == 0) {
+        dst.ParallelCopy(src, 0, 0, 1);
+    } else {
+        MultiFab::Copy(dst, src, 0, 0, 1, dst.nGrowVect());
+    }
+}
+
+/*
+ * \brief The field a driver lane is put into on a level, which also gives the layout a finer
+ *        level's lane is built on.
+ */
+MultiFab*
+REMORA::driver_lane_target (int lane, int lev)
+{
+    if (driver_atmos_forcing_mode == DriverAtmosForcingMode::State) {
+        switch (lane) {
+            case AtmosState::Uwind: return vec_uwind[lev].get();
+            case AtmosState::Vwind: return vec_vwind[lev].get();
+            case AtmosState::Pair:  return vec_Pair[lev].get();
+            case AtmosState::Qair:  return vec_qair[lev].get();
+            case AtmosState::Tair:  return vec_Tair[lev].get();
+            case AtmosState::Cloud: return vec_cloud[lev].get();
+            case AtmosState::Rain:  return vec_rain[lev].get();
+            case AtmosState::SWrad: return vec_srflx[lev].get();
+            case AtmosState::LWrad: return vec_longwave_down[lev].get();
+            default: return nullptr;
+        }
+    }
+    switch (lane) {
+        case AtmosFluxes::TauX:
+        case AtmosFluxes::TauY:
+            ensure_stress_rho_arrays(lev);
+            return (lane == AtmosFluxes::TauX) ? vec_sustr_rho[lev].get() : vec_svstr_rho[lev].get();
+        case AtmosFluxes::SHflux: return vec_shflx[lev].get();
+        case AtmosFluxes::LHflux: return vec_lhflx[lev].get();
+        case AtmosFluxes::SWrad:  return vec_srflx[lev].get();
+        case AtmosFluxes::LWrad:  return vec_lrflx[lev].get();
+        case AtmosFluxes::Rain:   return vec_rain[lev].get();
+        case AtmosFluxes::Evap:   return vec_evap[lev].get();
+        default: return nullptr;
+    }
+}
+
+/*
+ * \brief Puts the driver's lanes on every level above 0 that it sent lanes for, in the
+ *        current forcing mode.
+ *
+ * Each level's lane starts as the lane of the level below interpolated onto it, ghost cells
+ * included. Where the driver's remap covers a cell of the level, the level's own remapped
+ * value takes the covered fraction of it:
+ *
+ *     lane = f * remapped + (1 - f) * from below,
+ *
+ * so a cell the finer source does not reach keeps the value from below, and a cell at the
+ * edge of the source's patch blends the two by area. The lane is then converted and masked
+ * on the level as level 0's is, and is the level below for the next one. Levels the driver
+ * sent nothing for are filled from the level below, as when it exchanges on level 0 only.
+ */
+void
+REMORA::apply_driver_lanes_on_finer_levels (const Vector<Vector<MultiFab*>>& lanes,
+                                            const Vector<const MultiFab*>& coverage)
+{
+    const bool state_mode = (driver_atmos_forcing_mode == DriverAtmosForcingMode::State);
+    Vector<MultiFab*> below = lanes[0];
+    Vector<std::unique_ptr<MultiFab>> below_storage;
+
+    for (int lev = 1; lev <= finest_level; ++lev) {
+        if (lev >= static_cast<int>(lanes.size()) || lanes[lev].empty()) {
+            fill_driver_fields_on_finer_levels(lev);
+            return;
+        }
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            lev < static_cast<int>(coverage.size()) && coverage[lev] != nullptr,
+            "The coupled driver sent lanes for a level above 0 without their coverage");
+        const MultiFab& cover = *coverage[lev];
+
+        const Vector<MultiFab*>& in = lanes[lev];
+        Vector<std::unique_ptr<MultiFab>> mine(in.size());
+        Vector<MultiFab*> mine_ptr(in.size(), nullptr);
+        for (int lane = 0; lane < static_cast<int>(in.size()); ++lane) {
+            if (in[lane] == nullptr || lane >= static_cast<int>(below.size()) ||
+                below[lane] == nullptr) { continue; }
+            MultiFab* target = driver_lane_target(lane, lev);
+            if (target == nullptr) { continue; }
+
+            mine[lane] = std::make_unique<MultiFab>(target->boxArray(), target->DistributionMap(),
+                                                    1, target->nGrowVect());
+            MultiFab& f = *mine[lane];
+            FillCoarsePatch(lev, t_new[lev], &f, below[lane], foextrap_bc());
+
+            // The remapped lane and its coverage on this lane's layout
+            MultiFab in_here(f.boxArray(), f.DistributionMap(), 1, 0);
+            in_here.ParallelCopy(*in[lane], 0, 0, 1);
+            MultiFab cover_here(f.boxArray(), f.DistributionMap(), 1, 0);
+            cover_here.ParallelCopy(cover, 0, 0, 1);
+            for (MFIter mfi(f, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+                auto const& v = f.array(mfi);
+                auto const& r = in_here.const_array(mfi);
+                auto const& c = cover_here.const_array(mfi);
+                ParallelFor(mfi.tilebox(), [=] AMREX_GPU_DEVICE (int i, int j, int k)
+                {
+                    const Real frac = amrex::min(one, amrex::max(zero, c(i,j,k)));
+                    v(i,j,k) = frac * r(i,j,k) + (one - frac) * v(i,j,k);
+                });
+            }
+            f.FillBoundary(geom[lev].periodicity());
+            mine_ptr[lane] = mine[lane].get();
+        }
+
+        if (state_mode) {
+            apply_atmospheric_states_on_level(lev, mine_ptr);
+        } else {
+            apply_atmospheric_fluxes_on_level(lev, mine_ptr);
+        }
+        below = mine_ptr;
+        below_storage = std::move(mine);
+    }
 }
 
 /*
@@ -790,9 +942,9 @@ REMORA::ApplyAtmosphericStates (const Vector<MultiFab*>& states, Real /*time*/)
  * single-component alias (FillCoarsePatch reads coarse component 0).
  */
 void
-REMORA::fill_finer_levels_from_driver (Vector<std::unique_ptr<MultiFab>>& mf_vec)
+REMORA::fill_finer_levels_from_driver (Vector<std::unique_ptr<MultiFab>>& mf_vec, int lev_min)
 {
-    for (int lev = 1; lev <= finest_level; ++lev) {
+    for (int lev = std::max(lev_min, 1); lev <= finest_level; ++lev) {
         if (mf_vec[lev] == nullptr || mf_vec[lev-1] == nullptr) { continue; }
         for (int n = 0; n < mf_vec[lev]->nComp(); ++n) {
             MultiFab fine_n(*mf_vec[lev], amrex::make_alias, n, 1);
@@ -813,7 +965,7 @@ REMORA::fill_finer_levels_from_driver (Vector<std::unique_ptr<MultiFab>>& mf_vec
  * stress and fluxes would carry land zeros into wet cells of the next level.
  */
 void
-REMORA::fill_driver_fields_on_finer_levels ()
+REMORA::fill_driver_fields_on_finer_levels (int lev_min)
 {
     if (!running_with_coupling_driver) { return; }
 
@@ -827,7 +979,7 @@ REMORA::fill_driver_fields_on_finer_levels ()
         };
         for (const auto& [lane, mf_vec] : received) {
             if (driver_atmos_state_from_driver[lane]) {
-                fill_finer_levels_from_driver(*mf_vec);
+                fill_finer_levels_from_driver(*mf_vec, lev_min);
             }
         }
         return;
@@ -836,7 +988,7 @@ REMORA::fill_driver_fields_on_finer_levels ()
     // Levels above 0 interpolate the level-0 fluxes, then mask them with their own land
     for (auto* mf_vec : {&vec_sustr, &vec_svstr, &vec_srflx, &vec_lrflx, &vec_lhflx,
                          &vec_shflx, &vec_stflux, &vec_rain, &vec_evap}) {
-        fill_finer_levels_from_driver(*mf_vec);
+        fill_finer_levels_from_driver(*mf_vec, lev_min);
     }
     auto apply_mask = [] (MultiFab* mf, const MultiFab* mask) {
         if (mf == nullptr || mask == nullptr) { return; }
@@ -845,7 +997,7 @@ REMORA::fill_driver_fields_on_finer_levels ()
             MultiFab::Multiply(*mf, *mask, 0, n, 1, ng);
         }
     };
-    for (int lev = 1; lev <= finest_level; ++lev) {
+    for (int lev = std::max(lev_min, 1); lev <= finest_level; ++lev) {
         apply_mask(vec_sustr[lev].get(), vec_msku[lev].get());
         apply_mask(vec_svstr[lev].get(), vec_mskv[lev].get());
         apply_mask(vec_stflux[lev].get(), vec_mskr[lev].get());
@@ -861,6 +1013,40 @@ REMORA::ApplyAtmosphericFluxes (const Vector<MultiFab*>& states, Real /*time*/)
     driver_atmos_state_from_driver.fill(false);
     if (finest_level < 0) { return; }
 
+    if (!apply_atmospheric_fluxes_on_level(0, states)) { return; }
+    fill_driver_fields_on_finer_levels();
+    report_atmospheric_fluxes();
+}
+
+void
+REMORA::ApplyAtmosphericFluxesOnLevels (const Vector<Vector<MultiFab*>>& states,
+                                        const Vector<const MultiFab*>& coverage, Real /*time*/)
+{
+    BL_PROFILE("REMORA::ApplyAtmosphericFluxesOnLevels()");
+    running_with_coupling_driver = true;
+    driver_atmos_forcing_mode = DriverAtmosForcingMode::Flux;
+    driver_atmos_state_from_driver.fill(false);
+    if (finest_level < 0 || states.empty()) { return; }
+
+    if (!apply_atmospheric_fluxes_on_level(0, states[0])) { return; }
+    apply_driver_lanes_on_finer_levels(states, coverage);
+    report_atmospheric_fluxes();
+}
+
+/*
+ * \brief Puts the driver's atmospheric fluxes on one level and assembles the surface
+ *        stress and tracer fluxes from them. Returns false, changing nothing, when a lane
+ *        or a receiving field is missing.
+ *
+ * Level 0's lanes are on the driver's layout and only their valid cells are taken; a finer
+ * level's are on the receiving field's own layout, ghost cells included (see
+ * apply_atmospheric_states_on_level).
+ */
+bool
+REMORA::apply_atmospheric_fluxes_on_level (int lev, const Vector<MultiFab*>& states)
+{
+    auto ngrow = [lev] (const MultiFab& mf) { return (lev == 0) ? 0 : mf.nGrow(); };
+
     if (states.size() <= AtmosFluxes::Evap ||
         states[AtmosFluxes::TauX] == nullptr ||
         states[AtmosFluxes::TauY] == nullptr ||
@@ -870,75 +1056,75 @@ REMORA::ApplyAtmosphericFluxes (const Vector<MultiFab*>& states, Real /*time*/)
         states[AtmosFluxes::LWrad] == nullptr ||
         states[AtmosFluxes::Rain] == nullptr ||
         states[AtmosFluxes::Evap] == nullptr ||
-        vec_sustr[0] == nullptr || vec_svstr[0] == nullptr ||
-        vec_stflux[0] == nullptr || vec_mskr[0] == nullptr ||
-        vec_msku[0] == nullptr || vec_mskv[0] == nullptr ||
-        vec_srflx[0] == nullptr || vec_lrflx[0] == nullptr ||
-        vec_lhflx[0] == nullptr || vec_shflx[0] == nullptr ||
-        vec_rain[0] == nullptr || vec_evap[0] == nullptr) {
-        return;
+        vec_sustr[lev] == nullptr || vec_svstr[lev] == nullptr ||
+        vec_stflux[lev] == nullptr || vec_mskr[lev] == nullptr ||
+        vec_msku[lev] == nullptr || vec_mskv[lev] == nullptr ||
+        vec_srflx[lev] == nullptr || vec_lrflx[lev] == nullptr ||
+        vec_lhflx[lev] == nullptr || vec_shflx[lev] == nullptr ||
+        vec_rain[lev] == nullptr || vec_evap[lev] == nullptr) {
+        return false;
     }
 
     const Real Hscale2 = one / (solverChoice.rho0 * Cp);
     const Real rho0 = solverChoice.rho0;
 
-    MultiFab shflux_tmp(vec_shflx[0]->boxArray(), vec_shflx[0]->DistributionMap(), 1,
-                        vec_shflx[0]->nGrowVect());
-    MultiFab lhflux_tmp(vec_lhflx[0]->boxArray(), vec_lhflx[0]->DistributionMap(), 1,
-                        vec_lhflx[0]->nGrowVect());
-    MultiFab lwflux_tmp(vec_lrflx[0]->boxArray(), vec_lrflx[0]->DistributionMap(), 1,
-                        vec_lrflx[0]->nGrowVect());
+    MultiFab shflux_tmp(vec_shflx[lev]->boxArray(), vec_shflx[lev]->DistributionMap(), 1,
+                        vec_shflx[lev]->nGrowVect());
+    MultiFab lhflux_tmp(vec_lhflx[lev]->boxArray(), vec_lhflx[lev]->DistributionMap(), 1,
+                        vec_lhflx[lev]->nGrowVect());
+    MultiFab lwflux_tmp(vec_lrflx[lev]->boxArray(), vec_lrflx[lev]->DistributionMap(), 1,
+                        vec_lrflx[lev]->nGrowVect());
 
     // The stress (N m-2), eastward and northward at rho points: made kinematic and turned
     // onto the grid's axes there, then averaged to the u and v points, as set_smflux does
     // with the stress from a lat-lon forcing file. The sign turns the atmosphere's flux
     // of momentum into the ocean's surface stress. msku and mskv then zero every face with
     // land on either side, as before.
-    ensure_stress_rho_arrays(0);
-    for (auto* tau : {vec_sustr_rho[0].get(), vec_svstr_rho[0].get()}) { tau->setVal(zero); }
-    vec_sustr_rho[0]->ParallelCopy(*states[AtmosFluxes::TauX], 0, 0, 1);
-    vec_svstr_rho[0]->ParallelCopy(*states[AtmosFluxes::TauY], 0, 0, 1);
-    vec_sustr_rho[0]->mult(-one / rho0);
-    vec_svstr_rho[0]->mult(-one / rho0);
-    rho_vector_to_grid_axes(0, vec_sustr_rho, vec_svstr_rho, true, true);
-    average_stress_to_faces(0, *vec_sustr_rho[0], *vec_svstr_rho[0]);
-    FillPatch(0, t_old[0], *vec_sustr[0], GetVecOfPtrs(vec_sustr), foextrap_periodic_bc(),
+    ensure_stress_rho_arrays(lev);
+    for (auto* tau : {vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get()}) { tau->setVal(zero); }
+    copy_driver_lane(lev, *vec_sustr_rho[lev], *states[AtmosFluxes::TauX]);
+    copy_driver_lane(lev, *vec_svstr_rho[lev], *states[AtmosFluxes::TauY]);
+    vec_sustr_rho[lev]->mult(-one / rho0, ngrow(*vec_sustr_rho[lev]));
+    vec_svstr_rho[lev]->mult(-one / rho0, ngrow(*vec_svstr_rho[lev]));
+    rho_vector_to_grid_axes(lev, vec_sustr_rho, vec_svstr_rho, true, true);
+    average_stress_to_faces(lev, *vec_sustr_rho[lev], *vec_svstr_rho[lev]);
+    FillPatch(lev, t_old[lev], *vec_sustr[lev], GetVecOfPtrs(vec_sustr), foextrap_periodic_bc(),
               BdyVars::null, 0, false, false);
-    FillPatch(0, t_old[0], *vec_svstr[0], GetVecOfPtrs(vec_svstr), foextrap_periodic_bc(),
+    FillPatch(lev, t_old[lev], *vec_svstr[lev], GetVecOfPtrs(vec_svstr), foextrap_periodic_bc(),
               BdyVars::null, 0, false, false);
 
     shflux_tmp.setVal(zero);
-    shflux_tmp.ParallelCopy(*states[AtmosFluxes::SHflux], 0, 0, 1);
-    shflux_tmp.FillBoundary(geom[0].periodicity());
+    copy_driver_lane(lev, shflux_tmp, *states[AtmosFluxes::SHflux]);
+    shflux_tmp.FillBoundary(geom[lev].periodicity());
 
     lhflux_tmp.setVal(zero);
-    lhflux_tmp.ParallelCopy(*states[AtmosFluxes::LHflux], 0, 0, 1);
-    lhflux_tmp.FillBoundary(geom[0].periodicity());
+    copy_driver_lane(lev, lhflux_tmp, *states[AtmosFluxes::LHflux]);
+    lhflux_tmp.FillBoundary(geom[lev].periodicity());
 
     lwflux_tmp.setVal(zero);
-    lwflux_tmp.ParallelCopy(*states[AtmosFluxes::LWrad], 0, 0, 1);
-    lwflux_tmp.FillBoundary(geom[0].periodicity());
+    copy_driver_lane(lev, lwflux_tmp, *states[AtmosFluxes::LWrad]);
+    lwflux_tmp.FillBoundary(geom[lev].periodicity());
 
-    vec_srflx[0]->setVal(zero);
-    vec_srflx[0]->ParallelCopy(*states[AtmosFluxes::SWrad], 0, 0, 1);
-    vec_srflx[0]->FillBoundary(geom[0].periodicity());
+    vec_srflx[lev]->setVal(zero);
+    copy_driver_lane(lev, *vec_srflx[lev], *states[AtmosFluxes::SWrad]);
+    vec_srflx[lev]->FillBoundary(geom[lev].periodicity());
 
-    vec_rain[0]->setVal(zero);
-    vec_rain[0]->ParallelCopy(*states[AtmosFluxes::Rain], 0, 0, 1);
-    vec_rain[0]->FillBoundary(geom[0].periodicity());
+    vec_rain[lev]->setVal(zero);
+    copy_driver_lane(lev, *vec_rain[lev], *states[AtmosFluxes::Rain]);
+    vec_rain[lev]->FillBoundary(geom[lev].periodicity());
 
-    vec_evap[0]->setVal(zero);
-    vec_evap[0]->ParallelCopy(*states[AtmosFluxes::Evap], 0, 0, 1);
-    vec_evap[0]->FillBoundary(geom[0].periodicity());
+    vec_evap[lev]->setVal(zero);
+    copy_driver_lane(lev, *vec_evap[lev], *states[AtmosFluxes::Evap]);
+    vec_evap[lev]->FillBoundary(geom[lev].periodicity());
 
-    vec_lrflx[0]->setVal(zero);
-    vec_lhflx[0]->setVal(zero);
-    vec_shflx[0]->setVal(zero);
-    vec_stflux[0]->setVal(zero);
+    vec_lrflx[lev]->setVal(zero);
+    vec_lhflx[lev]->setVal(zero);
+    vec_shflx[lev]->setVal(zero);
+    vec_stflux[lev]->setVal(zero);
 
-    for (MFIter mfi(*vec_sustr[0], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-        Array4<Real> const& sustr = vec_sustr[0]->array(mfi);
-        Array4<const Real> const& msku = vec_msku[0]->const_array(mfi);
+    for (MFIter mfi(*vec_sustr[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        Array4<Real> const& sustr = vec_sustr[lev]->array(mfi);
+        Array4<const Real> const& msku = vec_msku[lev]->const_array(mfi);
         Box ubx = mfi.grownnodaltilebox(0, IntVect(NGROW,NGROW,0));
         Box ubxD = ubx;
         ubxD.makeSlab(2,0);
@@ -947,9 +1133,9 @@ REMORA::ApplyAtmosphericFluxes (const Vector<MultiFab*>& states, Real /*time*/)
         });
     }
 
-    for (MFIter mfi(*vec_svstr[0], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-        Array4<Real> const& svstr = vec_svstr[0]->array(mfi);
-        Array4<const Real> const& mskv = vec_mskv[0]->const_array(mfi);
+    for (MFIter mfi(*vec_svstr[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        Array4<Real> const& svstr = vec_svstr[lev]->array(mfi);
+        Array4<const Real> const& mskv = vec_mskv[lev]->const_array(mfi);
         Box vbx = mfi.grownnodaltilebox(1, IntVect(NGROW,NGROW,0));
         Box vbxD = vbx;
         vbxD.makeSlab(2,0);
@@ -959,15 +1145,15 @@ REMORA::ApplyAtmosphericFluxes (const Vector<MultiFab*>& states, Real /*time*/)
         });
     }
 
-    for (MFIter mfi(*vec_stflux[0], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-        Array4<Real> const& stflux = vec_stflux[0]->array(mfi);
-        Array4<Real> const& lrflx = vec_lrflx[0]->array(mfi);
-        Array4<Real> const& lhflx = vec_lhflx[0]->array(mfi);
-        Array4<Real> const& shflx = vec_shflx[0]->array(mfi);
-        Array4<const Real> const& mskr = vec_mskr[0]->const_array(mfi);
-        Array4<const Real> const& srflx = vec_srflx[0]->const_array(mfi);
-        Array4<const Real> const& rain = vec_rain[0]->const_array(mfi);
-        Array4<const Real> const& evap = vec_evap[0]->const_array(mfi);
+    for (MFIter mfi(*vec_stflux[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        Array4<Real> const& stflux = vec_stflux[lev]->array(mfi);
+        Array4<Real> const& lrflx = vec_lrflx[lev]->array(mfi);
+        Array4<Real> const& lhflx = vec_lhflx[lev]->array(mfi);
+        Array4<Real> const& shflx = vec_shflx[lev]->array(mfi);
+        Array4<const Real> const& mskr = vec_mskr[lev]->const_array(mfi);
+        Array4<const Real> const& srflx = vec_srflx[lev]->const_array(mfi);
+        Array4<const Real> const& rain = vec_rain[lev]->const_array(mfi);
+        Array4<const Real> const& evap = vec_evap[lev]->const_array(mfi);
         Array4<const Real> const& shflux = shflux_tmp.const_array(mfi);
         Array4<const Real> const& lhflux = lhflux_tmp.const_array(mfi);
         Array4<const Real> const& lwflux = lwflux_tmp.const_array(mfi);
@@ -988,19 +1174,26 @@ REMORA::ApplyAtmosphericFluxes (const Vector<MultiFab*>& states, Real /*time*/)
         });
     }
 
-    vec_sustr[0]->FillBoundary(geom[0].periodicity());
-    vec_svstr[0]->FillBoundary(geom[0].periodicity());
-    vec_srflx[0]->FillBoundary(geom[0].periodicity());
-    vec_lrflx[0]->FillBoundary(geom[0].periodicity());
-    vec_lhflx[0]->FillBoundary(geom[0].periodicity());
-    vec_shflx[0]->FillBoundary(geom[0].periodicity());
-    vec_stflux[0]->FillBoundary(geom[0].periodicity());
-    vec_rain[0]->FillBoundary(geom[0].periodicity());
-    vec_evap[0]->FillBoundary(geom[0].periodicity());
-    vec_stflux[0]->FillBoundary(geom[0].periodicity());
+    vec_sustr[lev]->FillBoundary(geom[lev].periodicity());
+    vec_svstr[lev]->FillBoundary(geom[lev].periodicity());
+    vec_srflx[lev]->FillBoundary(geom[lev].periodicity());
+    vec_lrflx[lev]->FillBoundary(geom[lev].periodicity());
+    vec_lhflx[lev]->FillBoundary(geom[lev].periodicity());
+    vec_shflx[lev]->FillBoundary(geom[lev].periodicity());
+    vec_stflux[lev]->FillBoundary(geom[lev].periodicity());
+    vec_rain[lev]->FillBoundary(geom[lev].periodicity());
+    vec_evap[lev]->FillBoundary(geom[lev].periodicity());
+    vec_stflux[lev]->FillBoundary(geom[lev].periodicity());
+    return true;
+}
 
-    fill_driver_fields_on_finer_levels();
-
+/*
+ * \brief Prints the range of the level-0 fluxes over the wet cells, once per run, or at every
+ *        exchange with remora.v >= 1.
+ */
+void
+REMORA::report_atmospheric_fluxes ()
+{
     // Once per run, or every exchange at remora.v >= 1. verbose is a ParmParse
     // value, so every rank takes the same branch around the collectives.
     if (m_reported_atm_flux_validation && verbose < 1) { return; }

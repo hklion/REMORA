@@ -1051,19 +1051,22 @@ REMORA::set_grid_scale (int lev)
             // FillCoarsePatch, whose boundary condition would put the ghost cells outside the
             // domain on top of the edge; longitude (degrees) and angle (radians) wrap. The
             // ghost cells across a periodic edge are then refilled from the valid cells,
-            // wrapped as on level 0.
-            struct Coord { Vector<std::unique_ptr<MultiFab>>* vec; Real period; };
-            for (const Coord& c : { Coord{&vec_lonr,   Real(360.0)},
-                                    Coord{&vec_latr,   Real(0.0)},
-                                    Coord{&vec_angler, Real(2.0) * PI} })
+            // wrapped as on level 0. The psi-point longitude and latitude, laid out like
+            // vec_xp, are the cell corners a coupling driver remaps on.
+            struct Coord { Vector<std::unique_ptr<MultiFab>>* vec; Real period; const MultiFab* layout; };
+            for (const Coord& c : { Coord{&vec_lonr,   Real(360.0),     vec_xr[lev].get()},
+                                    Coord{&vec_latr,   Real(0.0),       vec_xr[lev].get()},
+                                    Coord{&vec_angler, Real(2.0) * PI,  vec_xr[lev].get()},
+                                    Coord{&vec_lonp,   Real(360.0),     vec_xp[lev].get()},
+                                    Coord{&vec_latp,   Real(0.0),       vec_xp[lev].get()} })
             {
                 auto& vec = *c.vec;
                 if (vec[lev-1] == nullptr) {
                     vec[lev].reset();
                     continue;
                 }
-                vec[lev].reset(new MultiFab(vec_xr[lev]->boxArray(), vec_xr[lev]->DistributionMap(),
-                                            1, vec_xr[lev]->nGrowVect()));
+                vec[lev].reset(new MultiFab(c.layout->boxArray(), c.layout->DistributionMap(),
+                                            1, c.layout->nGrowVect()));
                 interp_staggered_coords_from_coarse(lev, *vec[lev], *vec[lev-1], c.period);
                 vec[lev]->FillBoundary(geom[lev].periodicity());
             }
