@@ -50,6 +50,81 @@ python3 Tests/perf/oceananigans/run_bench.py \
   at the last step. They should agree to within a few per cent; a large difference means
   the two set-ups have drifted apart. Results go to `<work>/results.csv`, logs to
   `<work>/<model>_<config>_<size>/`.
+- `--compare` also compares the final u, v, T and S cell by cell: the root-mean-square
+  difference divided by REMORA's root-mean-square variation about its mean, and the
+  correlation. After 610 steps (11 days) at 64x128x16 these were 0.3 % for u and v and
+  below 0.02 % for T and S, with correlations of 1.00000, on CPU and GPU alike.
+- `--launcher`, `--gpu-launcher` and `--julia-launcher` set the launch commands (default
+  `mpirun -np {n}` for REMORA on CPU, none for the others); `{n}` is the rank or thread
+  count.
+
+## Perlmutter
+
+Build both REMORA binaries with CMake from a login node (the GPU one with MPI, run on one
+rank), with the modules the matching job below loads:
+
+```
+module load PrgEnv-gnu
+cmake -S . -B build_pm_cpu -DCMAKE_BUILD_TYPE=Release -DREMORA_ENABLE_MPI=ON \
+      -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC
+cmake --build build_pm_cpu -j 16 --target remora_exec
+
+module load cudatoolkit craype-accel-nvidia80
+cmake -S . -B build_pm_gpu -DCMAKE_BUILD_TYPE=Release -DREMORA_ENABLE_MPI=ON \
+      -DREMORA_ENABLE_CUDA=ON -DAMReX_CUDA_ARCH=8.0 \
+      -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC
+cmake --build build_pm_gpu -j 16 --target remora_exec
+```
+
+Install Julia with juliaup in your home directory and the packages from a login node, which
+has internet access (compute nodes download nothing at run time once this is done):
+
+```
+curl -fsSL https://install.julialang.org | sh -s -- -y
+cd Tests/perf/oceananigans
+~/.juliaup/bin/julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
+```
+
+`Pkg.instantiate` installs the versions in `Manifest.toml` (Oceananigans 0.119.0 and
+CUDA.jl 6.4.2, the ones checked here). CUDA.jl uses its own CUDA runtime, so no
+`cudatoolkit` setting is needed on the Julia side. The first GPU run compiles its kernels,
+which the warm-up steps absorb.
+
+CPU node, 1 to 128 cores (REMORA as N MPI ranks, Oceananigans as N threads in one process,
+each pinned to physical cores):
+
+```
+#!/bin/bash
+#SBATCH -A m4304 -C cpu -q regular -N 1 -t 01:00:00 -J dg_cpu -o dg_cpu_%j.out
+module load PrgEnv-gnu
+cd $HOME/REMORA      # the source tree
+python3 Tests/perf/oceananigans/run_bench.py \
+    --remora build_pm_cpu/Exec/remora_exec \
+    --launcher "srun -n {n} -c 2 --cpu-bind=cores" \
+    --julia-launcher "srun -n 1 -c 256 --cpu-bind=cores" \
+    --sizes 128x256x32 256x512x32 512x1024x32 \
+    --configs cpu:1 cpu:16 cpu:64 cpu:128 --work $SCRATCH/dg_bench/cpu_$SLURM_JOB_ID
+```
+
+GPU node, one A100 each:
+
+```
+#!/bin/bash
+#SBATCH -A m4304_g -C gpu -q regular -N 1 --gpus-per-node=4 -t 00:30:00 -J dg_gpu -o dg_gpu_%j.out
+module load PrgEnv-gnu cudatoolkit craype-accel-nvidia80
+cd $HOME/REMORA
+python3 Tests/perf/oceananigans/run_bench.py \
+    --remora-gpu build_pm_gpu/Exec/remora_exec \
+    --gpu-launcher "srun -n 1 -c 32 --gpus-per-task=1 --cpu-bind=cores" \
+    --julia-launcher "srun -n 1 -c 32 --gpus-per-task=1 --cpu-bind=cores" \
+    --sizes 256x512x32 512x1024x32 1024x2048x32 \
+    --configs gpu --work $SCRATCH/dg_bench/gpu_$SLURM_JOB_ID
+```
+
+Add `--compare --steps 600` to a job (at a small size such as `64x128x16`) to repeat the
+field comparison there. A size that does not fit in the 40 GB of an A100 fails for that
+model only; the table keeps the others. Multi-GPU and multi-node runs need Oceananigans'
+`Distributed` architecture, which `double_gyre.jl` does not set up.
 
 ## What is matched and what is not
 

@@ -116,9 +116,10 @@ def run_remora(a, cfg, size, dt, rundir):
         f.write(text)
     env = dict(os.environ, OMP_NUM_THREADS="1")
     if cfg == "gpu":
-        cmd = [os.path.abspath(a.remora_gpu), "inputs"]
+        cmd = a.gpu_launcher.split() + [os.path.abspath(a.remora_gpu), "inputs"]
     else:
-        cmd = ["mpirun", "-np", str(nranks), os.path.abspath(a.remora), "inputs"]
+        cmd = (a.launcher.format(n=nranks).split()
+               + [os.path.abspath(a.remora), "inputs"])
     cwd = os.getcwd()
     os.chdir(rundir)
     try:
@@ -134,14 +135,18 @@ def run_remora(a, cfg, size, dt, rundir):
     elapsed = sum(times[a.warmup:])
     plt = os.path.join(rundir, f"plt{nstep:05d}")
     ke = umax = float("nan")
+    fields = None
     if os.path.isdir(plt):
         d = read_plotfile(plt)
         u, v = d["x_velocity"], d["y_velocity"]
         ke = 0.5 * float(np.mean(u * u + v * v))
         umax = float(np.max(np.abs(u)))
+        if a.compare:
+            fields = {"u": u, "v": v, "T": d["temp"], "S": d["salt"]}
         if not a.keep_plotfiles:
             shutil.rmtree(plt)
-    return {"time_s": elapsed, "ke": ke, "umax": umax, "boxes": f"{mgx}x{mgy}"}
+    return {"time_s": elapsed, "ke": ke, "umax": umax, "boxes": f"{mgx}x{mgy}",
+            "fields": fields}
 
 
 def run_oceananigans(a, cfg, size, dt, rundir):
@@ -149,12 +154,16 @@ def run_oceananigans(a, cfg, size, dt, rundir):
     threads = int(cfg.split(":")[1]) if cfg.startswith("cpu") else 1
     arch = "GPU" if cfg == "gpu" else "CPU"
     os.makedirs(rundir, exist_ok=True)
-    cmd = [a.julia, f"--project={HERE}", "-t", str(threads),
+    cmd = a.julia_launcher.format(n=threads).split() + [
+           a.julia, f"--project={HERE}", "-t", str(threads),
            os.path.join(HERE, "double_gyre.jl"), "--arch", arch,
            "--size", str(nx), str(ny), str(nz), "--dt", str(dt),
            "--ndtfast", str(a.ndtfast), "--warmup", str(a.warmup), "--steps", str(a.steps)]
     if a.substeps:
         cmd += ["--substeps", str(a.substeps)]
+    dump = os.path.abspath(os.path.join(rundir, "fields.bin"))
+    if a.compare:
+        cmd += ["--dump", dump]
     env = dict(os.environ, OMP_NUM_THREADS="1")
     out = run(cmd, env, os.path.join(rundir, "oceananigans.log"))
     if out is None:
@@ -164,8 +173,27 @@ def run_oceananigans(a, cfg, size, dt, rundir):
         print("  no RESULT line from Oceananigans")
         return None
     r = dict(kv.split("=", 1) for kv in m.group(1).split())
+    fields = None
+    if a.compare:
+        raw = np.fromfile(dump, dtype="<f8").reshape(4, nz, ny, nx)
+        fields = {n: raw[c].transpose(2, 1, 0) for c, n in enumerate(("u", "v", "T", "S"))}
+        os.remove(dump)
     return {"time_s": float(r["time_s"]), "ke": float(r["ke"]), "umax": float(r["umax"]),
-            "boxes": "-"}
+            "boxes": "-", "fields": fields}
+
+
+def compare_fields(ref, other):
+    """Per-field differences of other from ref (REMORA). Tracers are compared as
+    departures from their initial state's volume mean, so the error is measured against
+    the part of T and S that varies."""
+    for n in ("u", "v", "T", "S"):
+        a, b = ref[n], other[n]
+        var = a - a.mean()
+        rel = np.sqrt(np.mean((b - a) ** 2)) / np.sqrt(np.mean(var ** 2))
+        corr = np.corrcoef(a.ravel(), b.ravel())[0, 1]
+        print(f"  {n}: max|REMORA| {np.max(np.abs(a)):.4g}  max|Oceananigans| "
+              f"{np.max(np.abs(b)):.4g}  rms diff / rms variation {rel:.3g}  "
+              f"correlation {corr:.5f}")
 
 
 def main():
@@ -174,6 +202,12 @@ def main():
     p.add_argument("--remora", help="REMORA executable (MPI, CPU)")
     p.add_argument("--remora-gpu", help="REMORA executable built with CUDA, without MPI")
     p.add_argument("--julia", default=os.path.expanduser("~/.juliaup/bin/julia"))
+    p.add_argument("--launcher", default="mpirun -np {n}",
+                   help="MPI launch command for CPU runs of REMORA; {n} is the rank count")
+    p.add_argument("--gpu-launcher", default="",
+                   help="launch command for the GPU run of REMORA (one rank)")
+    p.add_argument("--julia-launcher", default="",
+                   help="launch command for Oceananigans, e.g. srun -n 1 -c 8")
     p.add_argument("--sizes", nargs="+", default=["64x128x32", "128x256x32", "256x512x32"])
     p.add_argument("--configs", nargs="+", default=["cpu:1", "cpu:4"])
     p.add_argument("--models", nargs="+", default=["remora", "oceananigans"])
@@ -187,6 +221,8 @@ def main():
                    help="extra REMORA input lines, e.g. remora.omp_tile_size=1024000 16 1024000")
     p.add_argument("--work", default="doublegyre_bench")
     p.add_argument("--keep-plotfiles", action="store_true")
+    p.add_argument("--compare", action="store_true",
+                   help="compare the final u, v, T, S of the two models cell by cell")
     a = p.parse_args()
 
     rows = []
@@ -210,6 +246,8 @@ def main():
             if "remora" in res and "oceananigans" in res:
                 ratio = res["remora"]["time_s"] / res["oceananigans"]["time_s"]
                 print(f"  REMORA / Oceananigans time = {ratio:.2f}")
+                if a.compare and res["remora"]["fields"] and res["oceananigans"]["fields"]:
+                    compare_fields(res["remora"]["fields"], res["oceananigans"]["fields"])
 
     header = ("size", "config", "model", "dt", "boxes", "s/step", "ns/cell/step",
               "KE (m2/s2)", "max|u|")

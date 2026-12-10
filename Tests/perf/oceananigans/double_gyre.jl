@@ -12,7 +12,8 @@ using Printf
 function parse_args(args)
     opts = Dict{String,Any}("arch" => "CPU", "size" => (54, 108, 16), "dt" => 3600.0,
                             "ndtfast" => 20, "substeps" => 0, "warmup" => 10,
-                            "steps" => 50, "float" => "Float64", "diag_every" => 0)
+                            "steps" => 50, "float" => "Float64", "diag_every" => 0,
+                            "dump" => "")
     i = 1
     while i <= length(args)
         a = args[i]
@@ -28,6 +29,7 @@ function parse_args(args)
         elseif a == "--steps";      opts["steps"] = parse(Int, args[i+1])
         elseif a == "--float";      opts["float"] = args[i+1]
         elseif a == "--diag-every"; opts["diag_every"] = parse(Int, args[i+1])
+        elseif a == "--dump";       opts["dump"] = args[i+1]
         else error("unknown argument $a")
         end
         i += 2
@@ -120,7 +122,8 @@ set!(model, T = Tᵢ, S = Sᵢ)
 function diagnostics(model)
     u = Array(interior(model.velocities.u))
     v = Array(interior(model.velocities.v))
-    η = Array(interior(model.free_surface.η))
+    fs = model.free_surface
+    η = Array(interior(hasproperty(fs, :displacement) ? fs.displacement : fs.η))
     T = Array(interior(model.tracers.T))
     # Cell-centred velocities, as in REMORA's x_velocity / y_velocity plot variables
     uc = 0.5 .* (u[1:end-1, :, :] .+ u[2:end, :, :])
@@ -154,7 +157,7 @@ if diag_every == 0
 else
     for n in 1:nsteps
         global elapsed
-        t0 = time_ns()
+        local t0 = time_ns()
         time_step!(model, Δt)
         sync()
         elapsed += (time_ns() - t0) / 1e9
@@ -168,6 +171,19 @@ end
 
 d = diagnostics(model)
 ncell = Nx * Ny * Nz
+
+# Final cell-centred u, v, T, S as raw Float64, each (Nx, Ny, Nz) in column-major order,
+# for compare_fields.py
+if !isempty(opts["dump"])
+    u = Array(interior(model.velocities.u))
+    v = Array(interior(model.velocities.v))
+    open(opts["dump"], "w") do io
+        write(io, Float64.(0.5 .* (u[1:end-1, :, :] .+ u[2:end, :, :])))
+        write(io, Float64.(0.5 .* (v[:, 1:end-1, :] .+ v[:, 2:end, :])))
+        write(io, Float64.(Array(interior(model.tracers.T))))
+        write(io, Float64.(Array(interior(model.tracers.S))))
+    end
+end
 @printf("RESULT model=oceananigans arch=%s threads=%d float=%s nx=%d ny=%d nz=%d dt=%g substeps=%d warmup=%d steps=%d warmup_s=%.3f time_s=%.4f s_per_step=%.6e ns_per_cell_step=%.3f ke=%.10e umax=%.6e etamax=%.6e\n",
         opts["arch"], Threads.nthreads(), FT, Nx, Ny, Nz, Δt, substeps, nwarm, nsteps, twarm,
         elapsed, elapsed / nsteps, 1e9 * elapsed / (nsteps * ncell), d.ke, d.umax, d.etamax)
