@@ -537,8 +537,9 @@ Notes
    level-0 time step, which is how the sub-stepped driver is compared against the lockstep one.
 
 -  **remora.do_reflux** (default 1) corrects the coarse tracer with the finer level's
-   accumulated advective flux at their interface. It needs **remora.do_substep** = 1 and
-   **remora.coupling_type** = TwoWay to have any effect.
+   accumulated advective flux at their interface. As in ROMS's ``correct_tracer``, the correction
+   is summed over each coarse column next to the interface and spread uniformly through it. It
+   needs **remora.do_substep** = 1 and **remora.coupling_type** = TwoWay to have any effect.
 
 -  **remora.reflux_clamp** (default 1) stops that correction driving a tracer negative, matching
    what ROMS does in ``correct_tracer_tile``. Set it to 0 to let the correction through unaltered.

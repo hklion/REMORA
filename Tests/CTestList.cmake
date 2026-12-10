@@ -873,6 +873,13 @@ add_test_conservation(Advection_3L_conservation_control Advection_3L_conservatio
                       "remora.max_step=20 remora.do_reflux=0"
                       tracer 1e-6 above)
 
+# A uniform tracer must stay uniform through refluxing where the patch edge crosses sloping
+# bathymetry: within 2e-7 after 10 steps with the correction spread over each column, against
+# 2e-4 with it applied layer by layer. See the input for why the layers differ.
+compose_test_input(Seamount_ML_uniform_salt Seamount)
+add_test_extrema(Seamount_ML_uniform_salt "remora_exec" "plt00010" 1e-5
+                 salt 32.0 32.0)
+
 # The cached coarse-fine fills, checked against a recomputation on every replay
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by

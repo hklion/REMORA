@@ -4,12 +4,12 @@
 Regression Tests
 ================
 
-There are currently 73 regression tests which are run as part of every PR on a range of architectures:
+There are currently 74 regression tests which are run as part of every PR on a range of architectures:
 
 * 22 that compare a plotfile against a stored reference;
 * 6 that compare two runs of the model against each other, or a run against its own initial state, and
   need no reference;
-* 6 that assert values against an external reference;
+* 7 that assert values against an external reference;
 * 10 that assert the structure of the refined grid;
 * 8 that assert how far an integrated quantity drifts over a run;
 * 8 that assert a run reaches a behavior it reports in its log;
@@ -477,6 +477,12 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       | volume     |                                                |
 +---------------------------------------+------------+------------------------------------------------+
+| Seamount_ML_uniform_salt              | salinity   | a uniform field stays within 1e-5 of its value |
+|                                       |            |                                                |
+|                                       |            | where the patch edge crosses sloping           |
+|                                       |            |                                                |
+|                                       |            | bathymetry                                     |
++---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation       | volume     | the default subcycling path drifts below 1e-7  |
 +---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation_cons  | volume     | with the two ghost-band free-surface options   |
@@ -489,6 +495,12 @@ control, above it. The bounds come from measurement.
 
 The controls are what make the bounds mean something: if one ever passes by conserving, its case has
 stopped exercising the correction its partner is asserting, and the partner is proving nothing.
+``Seamount_ML_uniform_salt`` checks the salinity extrema rather than a total: Seamount's salinity is
+uniform and passive, and must stay so. Across the patch edge on the seamount's flank the two levels'
+layers lie at different depths, so the advective flux of each layer through the interface differs between
+the levels even where the depth-integrated transports agree. Refluxing therefore spreads the coarse
+correction over the column, as ROMS's ``correct_tracer`` does; applied layer by layer it moves the uniform
+salinity by 2e-4 in 10 steps, against 1.3e-7 spread over the column.
 Refluxing takes the two-level tracer drift from 7.8e-5 to below what 12 digits resolve. The three-level
 lanes exist because the correction at the level-1/level-2 interface has to be accumulated over several
 level-1 steps before it is applied; a two-level case refluxes once per step of its only coarse level,
