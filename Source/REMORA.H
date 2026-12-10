@@ -861,7 +861,7 @@ public:
     /** \brief Weights for calculating avg2 in 2D advance */
     amrex::Vector<amrex::Real> vec_weight2;
 
-    // GLS
+    // GLS; these five are allocated only with remora.vertical_mixing_type = gls
     /** \brief Turbulent kinetic energy */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_tke;
     /** \brief Turbulent generic length scale */
@@ -873,7 +873,8 @@ public:
     /** \brief Turbulent length scale vertical diffusion coefficient */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Akp;
 
-    /** \brief Climatology nudging coefficients */
+    /** \brief Climatology and boundary nudging coefficients, allocated only when
+     *         needs_nudg_coeff() is true */
     amrex::Vector<amrex::Vector<std::unique_ptr<amrex::MultiFab>>> vec_nudg_coeff;
 
     /** \brief advance a single level for a single time step */
@@ -1785,6 +1786,9 @@ public:
     void init_clim_nudg_coeff_from_netcdf (int lev);
     /** \brief Wrapper to initialize climatology nudging coefficient */
     void init_clim_nudg_coeff (int lev);
+    /** \brief Whether the run reads nudging coefficients: climatology nudging, or an
+     *         open boundary with radiation and nudging */
+    bool needs_nudg_coeff () const;
     void init_riv_pos_from_netcdf (int lev);
 
     /** \brief the DistributionMapping every full-domain multifab is built on.
