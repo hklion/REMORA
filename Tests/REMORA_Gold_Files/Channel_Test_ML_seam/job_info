@@ -1,32 +1,32 @@
 ===============================================================================
  REMORA Job Information
 ===============================================================================
-inputs file: /tmp/klion-896/build-gold/Tests/test_files/Channel_Test_ML_seam/Channel_Test_ML_seam.i
+inputs file: /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Tests/test_files/Channel_Test_ML_seam/Channel_Test_ML_seam.i
 
 number of MPI processes: 1
 
-CPU time used since start of simulation (CPU-hours): 0.000356892
+CPU time used since start of simulation (CPU-hours): 0.0109932
 
 ===============================================================================
  Plotfile Information
 ===============================================================================
-output data / time: Wed Dec  9 23:11:40 2026
-output dir:         /tmp/klion-896/gold_np1
+output data / time: Fri Dec 11 15:54:11 2026
+output dir:         /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Tests/test_files/Channel_Test_ML_seam
 
 
 ===============================================================================
  Build Information
 ===============================================================================
-build date:    Dec  9 2026 23:07:44
+build date:    Dec 11 2026 15:50:31
 build machine: Linux varan 6.11.0-21-generic #21~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Feb 24 16:52:15 UTC 2 x86_64
-build dir:     /tmp/klion-896/build-gold/Exec
-AMReX dir:     /home/klion/software/REMORA_codex/.claude/worktrees/confirm-896/Submodules/AMReX
+build dir:     /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Exec
+AMReX dir:     /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Submodules/AMReX
 
 COMP:          GNU
 COMP version:  13.3.0
 
 
-REMORA       git hash: v1.8-5-gdf2083fb6164
+REMORA       git hash: v1.8-14-ge7eb68751726
 AMReX       git hash: 26.11-124-g1dfb2b721f04
 
 
@@ -87,7 +87,7 @@ amrex.handle_sigill = true
 amrex.handle_sigint = true
 amrex.handle_sigsegv = true
 amrex.handle_sigterm = false
-amrex.init_snan = false
+amrex.init_snan = true
 amrex.mf.alloc_single_chunk = false
 amrex.signal_handling = true
 amrex.the_arena_defragmentation = true
