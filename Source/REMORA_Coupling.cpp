@@ -871,6 +871,34 @@ REMORA::driver_lane_target (int lane, int lev)
  * on the level as level 0's is, and is the level below for the next one. Levels the driver
  * sent nothing for are filled from the level below, as when it exchanges on level 0 only.
  */
+namespace {
+// Sets every ghost cell of mf outside geom's domain, in the directions that are not
+// periodic, to the value of the nearest cell inside it. The ghost cells inside the domain
+// must be filled already: a ghost cell beyond a domain corner takes its value from one.
+void
+fill_ghosts_outside_domain_from_edge (MultiFab& mf, const Geometry& geom)
+{
+    Box dom = geom.Domain();
+    for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+        if (geom.isPeriodic(dir)) { dom.grow(dir, mf.nGrow(dir)); }
+    }
+    const IntVect lo = dom.smallEnd();
+    const IntVect hi = dom.bigEnd();
+    for (MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        const Box gbx = mfi.fabbox();
+        if (dom.contains(gbx)) { continue; }
+        auto const& a = mf.array(mfi);
+        ParallelFor(gbx, mf.nComp(), [=] AMREX_GPU_DEVICE (int i, int j, int k, int n)
+        {
+            const int ii = amrex::min(amrex::max(i, lo[0]), hi[0]);
+            const int jj = amrex::min(amrex::max(j, lo[1]), hi[1]);
+            const int kk = amrex::min(amrex::max(k, lo[2]), hi[2]);
+            if (ii != i || jj != j || kk != k) { a(i,j,k,n) = a(ii,jj,kk,n); }
+        });
+    }
+}
+}
+
 void
 REMORA::apply_driver_lanes_on_finer_levels (const Vector<Vector<MultiFab*>>& lanes,
                                             const Vector<const MultiFab*>& coverage)
@@ -901,7 +929,15 @@ REMORA::apply_driver_lanes_on_finer_levels (const Vector<Vector<MultiFab*>>& lan
             mine[lane] = std::make_unique<MultiFab>(target->boxArray(), target->DistributionMap(),
                                                     1, target->nGrowVect());
             MultiFab& f = *mine[lane];
-            FillCoarsePatch(lev, t_new[lev], &f, below[lane], foextrap_bc());
+            // The interpolation reads the level below past its boxes and, at the domain
+            // edge, past the domain, so it takes a copy with filled ghost cells
+            const IntVect gc = target->nGrowVect() + IntVect(AMREX_D_DECL(1, 1, 0));
+            MultiFab crse(below[lane]->boxArray(), below[lane]->DistributionMap(), 1, gc);
+            crse.setVal(zero);
+            MultiFab::Copy(crse, *below[lane], 0, 0, 1, 0);
+            crse.FillBoundary(geom[lev-1].periodicity());
+            fill_ghosts_outside_domain_from_edge(crse, geom[lev-1]);
+            FillCoarsePatch(lev, t_new[lev], &f, &crse, foextrap_bc());
 
             // The remapped lane and its coverage on this lane's layout
             MultiFab in_here(f.boxArray(), f.DistributionMap(), 1, 0);
