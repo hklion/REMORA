@@ -721,10 +721,32 @@ REMORA::ApplyAtmosphericStatesOnLevels (const Vector<Vector<MultiFab*>>& states,
  * level's are on the receiving field's own layout and include its ghost cells, which were
  * filled from the level below, so the conversions cover the ghost cells there too.
  */
+namespace {
+// a * value + b in every cell of a driver lane put on level lev: the valid cells on level 0,
+// where only those hold the driver's values until the ghost cells are filled, and the ghost
+// cells too on a finer level, where every cell holds them
+void
+convert_driver_lane (int lev, MultiFab& mf, Real a, Real b)
+{
+    if (lev == 0) {
+        if (a != one) { mf.mult(a, 0, 1, 0); }
+        if (b != zero) { mf.plus(b, 0, 1, 0); }
+        return;
+    }
+    const IntVect ng = mf.nGrowVect();
+    for (MFIter mfi(mf, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        auto const& v = mf.array(mfi);
+        ParallelFor(mfi.growntilebox(ng), [=] AMREX_GPU_DEVICE (int i, int j, int k)
+        {
+            v(i,j,k) = a * v(i,j,k) + b;
+        });
+    }
+}
+}
+
 void
 REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& states)
 {
-    auto ngrow = [lev] (const MultiFab& mf) { return (lev == 0) ? 0 : mf.nGrow(); };
 
     // Wind (m/s), eastward and northward at rho points: turned here onto the grid's axes,
     // which takes both components
@@ -771,7 +793,7 @@ REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& sta
     if (vec_Pair[lev] != nullptr) {
         if (states.size() > AtmosState::Pair && states[AtmosState::Pair] != nullptr) {
             copy_driver_lane(lev, *vec_Pair[lev], *states[AtmosState::Pair]);
-            vec_Pair[lev]->mult(Real(0.01), 0, 1, ngrow(*vec_Pair[lev]));
+            convert_driver_lane(lev, *vec_Pair[lev], Real(0.01), zero);
             vec_Pair[lev]->FillBoundary(geom[lev].periodicity());
             driver_atmos_state_from_driver[AtmosState::Pair] = true;
         }
@@ -781,7 +803,7 @@ REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& sta
     if (vec_Tair[lev] != nullptr) {
         if (states.size() > AtmosState::Tair && states[AtmosState::Tair] != nullptr) {
             copy_driver_lane(lev, *vec_Tair[lev], *states[AtmosState::Tair]);
-            vec_Tair[lev]->plus(Real(-273.15), 0, 1, ngrow(*vec_Tair[lev]));
+            convert_driver_lane(lev, *vec_Tair[lev], one, Real(-273.15));
             vec_Tair[lev]->FillBoundary(geom[lev].periodicity());
             driver_atmos_state_from_driver[AtmosState::Tair] = true;
         }
@@ -1081,7 +1103,6 @@ REMORA::ApplyAtmosphericFluxesOnLevels (const Vector<Vector<MultiFab*>>& states,
 bool
 REMORA::apply_atmospheric_fluxes_on_level (int lev, const Vector<MultiFab*>& states)
 {
-    auto ngrow = [lev] (const MultiFab& mf) { return (lev == 0) ? 0 : mf.nGrow(); };
 
     if (states.size() <= AtmosFluxes::Evap ||
         states[AtmosFluxes::TauX] == nullptr ||
@@ -1120,8 +1141,8 @@ REMORA::apply_atmospheric_fluxes_on_level (int lev, const Vector<MultiFab*>& sta
     for (auto* tau : {vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get()}) { tau->setVal(zero); }
     copy_driver_lane(lev, *vec_sustr_rho[lev], *states[AtmosFluxes::TauX]);
     copy_driver_lane(lev, *vec_svstr_rho[lev], *states[AtmosFluxes::TauY]);
-    vec_sustr_rho[lev]->mult(-one / rho0, ngrow(*vec_sustr_rho[lev]));
-    vec_svstr_rho[lev]->mult(-one / rho0, ngrow(*vec_svstr_rho[lev]));
+    convert_driver_lane(lev, *vec_sustr_rho[lev], -one / rho0, zero);
+    convert_driver_lane(lev, *vec_svstr_rho[lev], -one / rho0, zero);
     rho_vector_to_grid_axes(lev, vec_sustr_rho, vec_svstr_rho, true, true);
     average_stress_to_faces(lev, *vec_sustr_rho[lev], *vec_svstr_rho[lev]);
     FillPatch(lev, t_old[lev], *vec_sustr[lev], GetVecOfPtrs(vec_sustr), foextrap_periodic_bc(),
