@@ -60,21 +60,25 @@ python3 Tests/perf/oceananigans/run_bench.py \
 
 ## Perlmutter
 
-Build both REMORA binaries with CMake from a login node (the GPU one with MPI, run on one
-rank), with the modules the matching job below loads:
+Build both REMORA binaries with GNU make from a login node, as
+`Tests/perf/perlmutter_phase1.sh` does; a CMake build with the Cray compiler wrappers stopped
+there with `mpi.h: No such file or directory`. From the source tree:
 
 ```
-module load PrgEnv-gnu
-cmake -S . -B build_pm_cpu -DCMAKE_BUILD_TYPE=Release -DREMORA_ENABLE_MPI=ON \
-      -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC
-cmake --build build_pm_cpu -j 16 --target remora_exec
-
-module load cudatoolkit craype-accel-nvidia80
-cmake -S . -B build_pm_gpu -DCMAKE_BUILD_TYPE=Release -DREMORA_ENABLE_MPI=ON \
-      -DREMORA_ENABLE_CUDA=ON -DAMReX_CUDA_ARCH=8.0 \
-      -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC
-cmake --build build_pm_gpu -j 16 --target remora_exec
+source Build/saul-env.sh
+cd Exec
+make -j 16 COMP=gnu DEBUG=FALSE TEST=FALSE USE_ASSERTION=FALSE USE_MPI=TRUE USE_OMP=FALSE \
+     USE_CUDA=FALSE USE_PNETCDF=FALSE
+module load cudatoolkit
+make -j 16 COMP=gnu DEBUG=FALSE TEST=FALSE USE_ASSERTION=FALSE USE_MPI=TRUE USE_OMP=FALSE \
+     USE_CUDA=TRUE USE_PNETCDF=FALSE
+ls REMORA3d.gnu.*.ex
 ```
+
+The two configurations keep their objects apart, so one tree builds both. `TEST=FALSE` and
+`USE_ASSERTION=FALSE` turn off the signalling-NaN fill and the assertions that
+`Exec/GNUmakefile` turns on, which a timing should not include. The GPU binary is an MPI
+build, run on one rank.
 
 Install Julia with juliaup in your home directory and the packages from a login node, which
 has internet access (compute nodes download nothing at run time once this is done):
@@ -96,10 +100,10 @@ each pinned to physical cores):
 ```
 #!/bin/bash
 #SBATCH -A m4304 -C cpu -q regular -N 1 -t 01:00:00 -J dg_cpu -o dg_cpu_%j.out
-module load PrgEnv-gnu
 cd $HOME/REMORA      # the source tree
+source Build/saul-env.sh
 python3 Tests/perf/oceananigans/run_bench.py \
-    --remora build_pm_cpu/Exec/remora_exec \
+    --remora $(ls Exec/REMORA3d.gnu*.MPI.ex) \
     --launcher "srun -n {n} -c 2 --cpu-bind=cores" \
     --julia-launcher "srun -n 1 -c 256 --cpu-bind=cores" \
     --sizes 128x256x32 256x512x32 512x1024x32 \
@@ -111,10 +115,11 @@ GPU node, one A100 each:
 ```
 #!/bin/bash
 #SBATCH -A m4304_g -C gpu -q regular -N 1 --gpus-per-node=4 -t 00:30:00 -J dg_gpu -o dg_gpu_%j.out
-module load PrgEnv-gnu cudatoolkit craype-accel-nvidia80
 cd $HOME/REMORA
+source Build/saul-env.sh
+module load cudatoolkit
 python3 Tests/perf/oceananigans/run_bench.py \
-    --remora-gpu build_pm_gpu/Exec/remora_exec \
+    --remora-gpu $(ls Exec/REMORA3d.gnu*.MPI.CUDA.ex) \
     --gpu-launcher "srun -n 1 -c 32 --gpus-per-task=1 --cpu-bind=cores" \
     --julia-launcher "srun -n 1 -c 32 --gpus-per-task=1 --cpu-bind=cores" \
     --sizes 256x512x32 512x1024x32 1024x2048x32 \
