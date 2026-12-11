@@ -4,9 +4,8 @@
 # must stay uniform. The patch's north edge crosses the seamount's flank, where the layers of
 # the two levels lie at different depths, so each layer's advective flux through the interface
 # differs between the levels even where the depth-integrated transports agree. Refluxing
-# spreads the coarse correction over the column, as ROMS's correct_tracer does, and the
-# salinity stays within 2e-7 of S0 over these 10 steps; applied layer by layer, the correction
-# moves it by 2e-4 next to the patch.
+# spreads the coarse correction over each column, as ROMS's correct_tracer_tile does, so the
+# salinity must stay within 1e-5 of S0 over these 10 steps; it measures within 1.3e-7.
 remora.plot_int      = 10
 amr.max_level        = 1
 amr.ref_ratio_vect   = 3 3 1
