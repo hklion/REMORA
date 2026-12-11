@@ -875,6 +875,11 @@ public:
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_tke;
     /** \brief Turbulent generic length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_gls;
+    /** \brief Single-component views of the two time levels of tke, made with vec_tke so that
+     *  they last as long as it does (see fill_gls_ghosts) */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_tke_slots;
+    /** \brief Single-component views of the two time levels of gls */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_gls_slots;
     /** \brief Vertical mixing turbulent length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Lscale;
     /** \brief Turbulent kinetic energy vertical diffusion coefficient */
@@ -1540,6 +1545,8 @@ public:
                         amrex::MultiFab* mf_msku, amrex::MultiFab* mf_mskv,
                         const int nstp, const int nnew,
                         const int N, const amrex::Real dt_lev);
+    /** \brief Fill the ghost cells of tke and gls on a fine level from the level above */
+    void fill_gls_ghosts (int lev, amrex::Real time);
 
     /** \brief Convert ru, rv, ru2d or rv2d between the kernels' form and the per-area form */
     void scale_rhs_by_area (int lev, amrex::MultiFab& mf, int dir, bool to_per_area);

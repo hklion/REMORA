@@ -59,6 +59,37 @@ void check_periodic_ghosts (const MultiFab& mf, const Geometry& geom)
         "New GLS level has ghost cells that differ from their periodic images");
 }
 
+// Every ghost cell of the two history slots that lies in the domain (or its periodic images)
+// and is not covered by the level's own grids must hold the value interpolated from the
+// level above.
+void check_coarse_fine_ghosts (const MultiFab& mf, const Geometry& geom, Real expected)
+{
+    MultiFab covered(mf.boxArray(), mf.DistributionMap(), 1, mf.nGrowVect());
+    covered.setVal(Real(0));
+    covered.setVal(Real(1), 0, 1, 0);
+    covered.FillBoundary(geom.periodicity());
+    Box domain = convert(geom.Domain(), mf.ixType());
+    for (int dir = 0; dir < 2; ++dir) {
+        if (geom.isPeriodic(dir)) { domain.grow(dir, mf.nGrowVect()[dir]); }
+    }
+    const auto values = mf.const_arrays();
+    const auto mask = covered.const_arrays();
+    auto result = ParReduce(TypeList<ReduceOpSum, ReduceOpMax>{}, TypeList<Long, Real>{},
+                            mf, mf.nGrowVect(), 2,
+        [=] AMREX_GPU_DEVICE (int b, int i, int j, int k, int n) noexcept -> GpuTuple<Long, Real>
+    {
+        if (!domain.contains(i,j,k) || mask[b](i,j,k) != Real(0)) { return {0, Real(0)}; }
+        return {1, std::abs(values[b](i,j,k,n) - expected)};
+    });
+    Long count = amrex::get<0>(result);
+    Real error = amrex::get<1>(result);
+    ParallelDescriptor::ReduceLongSum(count);
+    ParallelDescriptor::ReduceRealMax(error);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(count > 0, "No coarse-fine ghost cells to check");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(error <= Real(10)*std::numeric_limits<Real>::epsilon()*expected,
+        "Fine GLS ghost cells do not hold the coarse state at the fine time");
+}
+
 // Predictor endpoints enter vertical advection without being rebuilt by gls_prestep.
 void set_predictor_endpoints (MultiFab& mf, const Geometry& geom,
                              Real bottom_value, Real surface_value)
@@ -124,6 +155,19 @@ int main (int argc, char* argv[])
             fine = fields(model, 1);
             for (int f = 0; f < descriptors.size(); ++f) {
                 check_equal(*fine[f], *saved[f], fine[f]->nComp());
+            }
+            // The per-step ghost fill takes the coarse previous (0.02) and latest (0.04) slots,
+            // and a subcycled level interpolates them to its own time, here a quarter of the
+            // coarse step. In lockstep both fine slots get the latest. A slot-for-slot copy
+            // would leave 0.02 in fine slot 0.
+            {
+                int do_substep = 1;
+                ParmParse("remora").query("do_substep", do_substep);
+                const Real t0 = model.get_t_old(0);
+                model.fill_gls_ghosts(1, t0 + Real(0.25)*(time - t0));
+                const Real expected = do_substep ? Real(0.025) : Real(0.04);
+                check_coarse_fine_ghosts(*model.vec_tke[1], model.Geom(1), expected);
+                check_coarse_fine_ghosts(*model.vec_gls[1], model.Geom(1), expected);
             }
             // Enlarge and move the patch: retain some cells, remove others, and add new cells.
             Box box = model.Geom(1).Domain();

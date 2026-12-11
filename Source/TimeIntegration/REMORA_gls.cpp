@@ -247,10 +247,45 @@ REMORA::gls_prestep (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
                          0, 0, zero, no_calc);
         }
     } else {
-        for (int icomp=0; icomp<3; icomp++) {
-            FillPatch(lev, t_old[lev], *vec_tke[lev], GetVecOfPtrs(vec_tke), tke_bc(), BdyVars::null, icomp, false, false);
-            FillPatch(lev, t_old[lev], *vec_gls[lev], GetVecOfPtrs(vec_gls), tke_bc(), BdyVars::null, icomp, false, false);
+        fill_gls_ghosts(lev, t_old[lev]);
+    }
+}
+
+/**
+ * Fill the ghost cells of tke and gls on a fine level from the level above. The two time
+ * levels of the parent sit in the slots its own step count names, which need not be the
+ * slots the fine level's step count names, so the parent's previous and latest slots are
+ * passed explicitly. A subcycled level interpolates between them to its own time; in
+ * lockstep the parent's latest state is already at that time. Both fine time levels get these
+ * values, though only the latest one's ghost cells are read (by the horizontal advection in
+ * gls_prestep). Slot 2, the predictor, comes from the parent's slot 2.
+ *
+ * @param[in   ] lev   fine level to fill
+ * @param[in   ] time  time of the fine level's latest state
+ */
+void
+REMORA::fill_gls_ghosts (int lev, Real time)
+{
+    BL_PROFILE("REMORA::fill_gls_ghosts()");
+    AMREX_ASSERT(lev > 0);
+    const int crse_latest = istep[lev-1] % 2;
+    for (int f = 0; f < 2; ++f) {
+        auto& vec   = (f == 0) ? vec_tke : vec_gls;
+        auto& slots = (f == 0) ? vec_tke_slots : vec_gls_slots;
+        // Views that last as long as the level data, as the coarse-data cache requires of
+        // what it is given
+        Vector<MultiFab*> crse_old(lev), crse_new(lev);
+        crse_old[lev-1] = slots[lev-1][1-crse_latest].get();
+        crse_new[lev-1] = slots[lev-1][crse_latest].get();
+        for (int n = 0; n < 2; ++n) {
+            MultiFab& fine = *slots[lev][n];
+            Vector<MultiFab*> mfs(lev+1);
+            mfs[lev-1] = crse_new[lev-1];
+            mfs[lev]   = &fine;
+            FillPatch(lev, time, fine, mfs, tke_bc(), BdyVars::null, 0, false, false,
+                      0, 0, zero, MultiFab(), crse_old, crse_new);
         }
+        FillPatch(lev, time, *vec[lev], GetVecOfPtrs(vec), tke_bc(), BdyVars::null, 2, false, false);
     }
 }
 
@@ -984,10 +1019,7 @@ REMORA::gls_corrector (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
                          0, 0, zero, no_calc);
         }
     } else {
-        for (int icomp=0; icomp<3; icomp++) {
-            FillPatch(lev, t_old[lev], *mf_tke, GetVecOfPtrs(vec_tke), tke_bc(), BdyVars::null, icomp, false, false);
-            FillPatch(lev, t_old[lev], *mf_gls, GetVecOfPtrs(vec_gls), tke_bc(), BdyVars::null, icomp, false, false);
-        }
+        fill_gls_ghosts(lev, t_new[lev]);
         for (int icomp=0; icomp<NAT; icomp++) {
             FillPatch(lev, t_old[lev], *mf_Akt, GetVecOfPtrs(vec_Akt), zvel_bc(), BdyVars::null, icomp, false, false);
         }

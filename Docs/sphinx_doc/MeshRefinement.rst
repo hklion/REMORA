@@ -44,6 +44,11 @@ cells interpolate the coarse latest history into both fine history slots, and ta
 the predictor (component 2) from coarse component 2. Retained cells keep all three
 components. Levels made at startup initialize the closure as usual.
 
+Each step, the coarse-fine ghost cells of both fine TKE and GLS history slots are filled
+from the coarse previous and latest slots. With ``remora.do_substep = 1`` these are
+interpolated in time to the fine level's time; in lockstep the coarse latest state is used.
+The predictor comes from coarse component 2.
+
 Static Mesh Refinement
 ----------------------
 

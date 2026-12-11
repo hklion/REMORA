@@ -80,6 +80,9 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   retained turbulence fields, coarse latest-slot mapping into both new history slots,
   and transfer of predictor values including endpoints.
   A new patch spanning the periodic direction must have ghosts equal to their images.
+  The per-step ghost fill, given distinct constants in the two coarse history slots, must
+  put the value at the fine time (interpolated in time when subcycling, the latest in
+  lockstep) into the coarse-fine ghost cells of both fine history slots.
 - ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.

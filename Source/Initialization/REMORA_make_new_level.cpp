@@ -703,6 +703,8 @@ void REMORA::resize_stuff(int lev)
 
     vec_tke.resize(lev+1);
     vec_gls.resize(lev+1);
+    vec_tke_slots.resize(lev+1);
+    vec_gls_slots.resize(lev+1);
     vec_Lscale.resize(lev+1);
     vec_Akk.resize(lev+1);
     vec_Akp.resize(lev+1);
@@ -903,6 +905,10 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
 
     vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
     vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+    for (int n = 0; n < 2; ++n) {
+        vec_tke_slots[lev][n] = std::make_unique<MultiFab>(*vec_tke[lev], amrex::make_alias, n, 1);
+        vec_gls_slots[lev][n] = std::make_unique<MultiFab>(*vec_gls[lev], amrex::make_alias, n, 1);
+    }
     vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
     vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
     vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
