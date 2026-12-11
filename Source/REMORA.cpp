@@ -461,6 +461,7 @@ REMORA::reflux_to (int lev)
         Array4<Real      > const& c  = cons_new[lev]->array(mfi);
         Array4<Real const> const& dc = dcons.const_array(mfi);
         Array4<Real const> const& hz = vec_Hz[lev]->const_array(mfi);
+        Array4<Real const> const& mskr = vec_mskr[lev]->const_array(mfi);
 
         const Box& bx = mfi.tilebox();
 
@@ -476,8 +477,9 @@ REMORA::reflux_to (int lev)
                 dsum += dc(i,j,k,n);
                 D    += hz(i,j,k);
             }
-            // No thickness is land or dry: leave it rather than divide by zero.
-            if (dsum == zero || D <= zero) { return; }
+            // A land column takes no correction, as ROMS's rmask factor gives. No thickness is
+            // land or dry: leave it rather than divide by zero.
+            if (mskr(i,j,0) == zero || dsum == zero || D <= zero) { return; }
 
             const Real dcol = dsum / D;
             for (int k = 0; k <= N; ++k) {
@@ -485,7 +487,9 @@ REMORA::reflux_to (int lev)
 
                 // Clamping restores the mass the correction removed, so a step that clamps
                 // is not conservative: ROMS's trade, and why it is an option. Zero suits a
-                // concentration, less so temperature in Celsius.
+                // concentration, less so temperature in Celsius. Spread over the column, a
+                // negative correction to a tracer held in a few layers drives the empty layers
+                // negative, and clamping them gives back most of what it removed.
                 if (clamp && c(i,j,k,n) < zero) { c(i,j,k,n) = zero; }
             }
         });
