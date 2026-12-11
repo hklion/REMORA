@@ -451,37 +451,28 @@ REMORA::reflux_to (int lev)
     getAdvFluxReg(lev+1)->Reflux(dcons, 0, 0, ncons);
 
     const bool clamp = reflux_clamp;
-
-    // The loop below runs down each column, so tiles must not split it
-    MFItInfo info;
-    if (TilingIfNotGPU()) {
-        IntVect ts = FabArrayBase::mfiter_tile_size;
-        ts[2] = 1024000;
-        info.EnableTiling(ts);
-    }
+    const int N = Geom(lev).Domain().size()[2]-1;
 
 #ifdef _OPENMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
-    for (MFIter mfi(*cons_new[lev], info); mfi.isValid(); ++mfi)
+    for (MFIter mfi(*cons_new[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi)
     {
         Array4<Real      > const& c  = cons_new[lev]->array(mfi);
         Array4<Real const> const& dc = dcons.const_array(mfi);
         Array4<Real const> const& hz = vec_Hz[lev]->const_array(mfi);
 
         const Box& bx = mfi.tilebox();
-        const int klo = bx.smallEnd(2);
-        const int khi = bx.bigEnd(2);
 
         // Each layer's flux through the interface differs between the levels wherever their
         // layers lie at different depths, as over sloping bathymetry, even when the column
         // transports agree. Applied layer by layer, that difference would act as a source in
         // each layer, and even a uniform tracer would not stay uniform.
-        ParallelFor(makeSlab(bx,2,klo), ncons, [=] AMREX_GPU_DEVICE (int i, int j, int, int n)
+        ParallelFor(makeSlab(bx,2,0), ncons, [=] AMREX_GPU_DEVICE (int i, int j, int, int n)
         {
             Real dsum = zero;
             Real D    = zero;
-            for (int k = klo; k <= khi; ++k) {
+            for (int k = 0; k <= N; ++k) {
                 dsum += dc(i,j,k,n);
                 D    += hz(i,j,k);
             }
@@ -489,7 +480,7 @@ REMORA::reflux_to (int lev)
             if (dsum == zero || D <= zero) { return; }
 
             const Real dcol = dsum / D;
-            for (int k = klo; k <= khi; ++k) {
+            for (int k = 0; k <= N; ++k) {
                 c(i,j,k,n) += dcol;
 
                 // Clamping restores the mass the correction removed, so a step that clamps
