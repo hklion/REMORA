@@ -461,6 +461,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
             mf_interpolated_lev[lev]->nGrowVect() != mf_lev->nGrowVect()) {
             mf_interpolated_lev[lev] = std::make_unique<amrex::MultiFab>(
                 mf_lev->boxArray(), mf_lev->DistributionMap(), 1, mf_lev->nGrowVect());
+            mf_interpolated_lev[lev]->setVal(0.0);
         }
         mf_to_fill_lev = mf_interpolated_lev[lev].get();
         have_interpolated_lev[lev] = 1;
@@ -560,7 +561,21 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
                                     const amrex::Vector<amrex::IntVect>& ref_ratio)
 {
     if (lev == 0) {
-        amrex::MultiFab::Copy(*mf_to_fill_lev, *mf_interp_lev0, 0, 0, 1, mf_to_fill_lev->nGrowVect());
+        // Only the cells the time interpolation sets: the domain and the ring the file holds
+        // outside a non-nodal edge. The caller's ghost fill sets the cells beyond them.
+        const amrex::Box data_box = lev0_data_box();
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
+#endif
+        for (amrex::MFIter mfi(*mf_to_fill_lev, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+            const amrex::Box bx = mfi.growntilebox() & data_box;
+            amrex::Array4<amrex::Real> dst = mf_to_fill_lev->array(mfi);
+            amrex::Array4<const amrex::Real> src = mf_interp_lev0->const_array(mfi);
+            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+            {
+                dst(i,j,k) = src(i,j,k);
+            });
+        }
         return;
     }
 
