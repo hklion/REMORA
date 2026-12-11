@@ -16,7 +16,8 @@ There are currently 73 regression tests which are run as part of every PR on a r
 * 13 that assert a misconfigured input fails for the stated reason.
 
 PnetCDF builds add two more that assert the structure of the refined grid, read from a NetCDF grid
-file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`).
+file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`), and three that check NetCDF history
+output (see :ref:`sec:ci-netcdf-output-tests`).
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
 `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add ten more that read its
 IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
@@ -720,6 +721,31 @@ the final plotfile against a stored reference.
 | IdealMiniGrid_synth_hires       | 10 10 4  | grid and initial state read on level 1 and averaged     |
 |                                 |          | down (``inputs_synth_hires``)                           |
 +---------------------------------+----------+---------------------------------------------------------+
+
+.. _sec:ci-netcdf-output-tests:
+
+NetCDF output tests
+-------------------
+
+These write the masked ``DogboneAnalytic_maskring`` case as a NetCDF history file
+(``remora.plotfile_type = netcdf``) with three records, at steps 0, 5 and 10, and compare history
+files with PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build where CMake
+finds ``ncmpidiff``, and need no REMORA-data files.
+
++------------------------------------+----------+------------------------------------------------------+
+| Test                               | nx ny nz | What it asserts                                      |
++====================================+==========+======================================================+
+| DogboneAnalytic_nc_history         | 42 15 16 | the history file matches a stored reference to 1e-11 |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_mgs8    | 42 15 16 | 12 boxes write the same file as 2: each box writes   |
+|                                    |          | its part of the file in the right place, and points  |
+|                                    |          | on a face between boxes once                         |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_restart | 42 15 16 | a run restarted from its step-5 checkpoint continues |
+|                                    |          | the history file at the right record and ends with   |
+|                                    |          | the continuous run's file                            |
++------------------------------------+----------+------------------------------------------------------+
+
 
 .. _sec:ci-relative-wind-tests:
 

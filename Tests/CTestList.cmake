@@ -372,6 +372,86 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
     )
 endfunction(add_test_layout)
 
+# NetCDF history tests (PnetCDF builds). ncmpidiff compares two NetCDF files, headers and
+# values; with -t abs,rel a value passes if it meets either tolerance.
+if (REMORA_ENABLE_PNETCDF)
+    find_program(NCMPIDIFF_EXE ncmpidiff HINTS ${PNETCDF_PREFIX}/bin)
+    if (NOT NCMPIDIFF_EXE)
+        message(STATUS "ncmpidiff not found; skipping the NetCDF history tests")
+    endif ()
+endif ()
+
+# Run the case and compare its NetCDF history file NCFILE with the gold copy,
+# REMORA_Gold_Files/<TEST_NAME>/<NCFILE>.
+function(add_test_nc_history TEST_NAME TEST_EXE NCFILE)
+
+    setup_test()
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ${TEST_NAME}.log 2>&1 && ${NCMPIDIFF_EXE} -t 1e-11,1e-11 ${PLOT_GOLD}/${NCFILE} ${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_history)
+
+# Run INPUT_NAME's case, an input written by compose_test_input, with OPTIONS_A and with
+# OPTIONS_B, which change the box layout, and require the two NetCDF history files NCFILE to
+# be identical.
+function(add_test_nc_layout TEST_NAME INPUT_NAME TEST_EXE NCFILE OPTIONS_A OPTIONS_B)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && ${NCMPIDIFF_EXE} runA/${NCFILE} runB/${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_layout)
+
+# Run INPUT_NAME's case, an input written by compose_test_input, to the end, and again in two
+# parts: to STOP_STEP, writing checkpoint chk<STOP_STEP>, then restarted from it. The
+# restarted run continues the first part's NetCDF history file NCFILE, which must end up
+# identical to the continuous run's.
+function(add_test_nc_history_restart TEST_NAME INPUT_NAME TEST_EXE NCFILE STOP_STEP)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    string(LENGTH "${STOP_STEP}" n_digits)
+    math(EXPR n_zeros "5 - ${n_digits}")
+    string(REPEAT "0" ${n_zeros} zeros)
+    set(CHKFILE "chk${zeros}${STOP_STEP}")
+    set(RUN "${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS}")
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${RUN} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${RUN} remora.max_step=${STOP_STEP} remora.check_int=${STOP_STEP} remora.check_file=chk >> ../${TEST_NAME}.log 2>&1 && ${RUN} remora.restart=${CHKFILE} remora.check_int=-1 >> ../${TEST_NAME}.log 2>&1 && cd .. && ${NCMPIDIFF_EXE} runA/${NCFILE} runB/${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_history_restart)
+
 # Assert how far an integrated quantity drifts over a run. INPUT_NAME picks the input file, so
 # several tests can share one case; OPTIONS go on the command line; the remaining arguments are
 # <column> <bound> <below|above> triples handed to check_conservation.sh.
@@ -1199,6 +1279,18 @@ add_test_r(DogboneAnalytic_maskring          "remora_exec" "plt00010")
 add_test_r_selfcompare(DogboneAnalytic_maskring_plotint "remora_exec" "plt00010"
                        "remora.plot_int=1" "remora.plot_int=10")
 add_test_restart(DogboneAnalytic_maskring_restart "remora_exec" "plt00010" "chk00005")
+
+# NetCDF history output of the masked case, three records: against a gold file, with 12 boxes
+# instead of 2 (each point on a face between boxes is written by one box), and continued
+# across a restart
+if (REMORA_ENABLE_PNETCDF AND NCMPIDIFF_EXE)
+    compose_test_input(DogboneAnalytic_nc_history DogboneAnalytic_maskring)
+    add_test_nc_history(DogboneAnalytic_nc_history "remora_exec" "dogbone_his_d01.nc")
+    add_test_nc_layout(DogboneAnalytic_nc_history_mgs8 DogboneAnalytic_nc_history "remora_exec"
+                       "dogbone_his_d01.nc" "" "amr.max_grid_size=8")
+    add_test_nc_history_restart(DogboneAnalytic_nc_history_restart DogboneAnalytic_nc_history
+                                "remora_exec" "dogbone_his_d01.nc" 5)
+endif ()
 # A refined patch against the walls must keep the ring in its grow cells beyond the domain.
 # Injected from level 0, or evaluated on level 1 by hires_grid_level, the mask is the same, so
 # the runs must agree. Before the ring was injected there, extrapolation copied the water

@@ -197,6 +197,14 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     without any tagging having changed, and ``main.cpp`` sets the first two rather than taking AMReX's
     defaults.
 
+``add_test_nc_history``, ``add_test_nc_layout``, ``add_test_nc_history_restart``
+    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` only. Compare NetCDF history files with
+    ``ncmpidiff``, which checks the headers and every value. ``add_test_nc_history`` compares the run's history file with a gold copy in
+    ``REMORA_Gold_Files/<Name>/``; a value passes if it is within 1e-11 absolute or relative.
+    ``add_test_nc_layout`` runs a case under two sets of options that change the box layout and requires
+    identical files. ``add_test_nc_history_restart`` stops a run partway with a checkpoint, restarts it,
+    and requires the history file the restart continues to end up identical to that of a continuous run.
+
 Cheap lanes are worth adding: ``remora.max_step = 0`` with ``remora.plot_int = 1`` is a legal
 initialize-and-dump run of about a second, which is enough for ``add_test_extrema`` to pin an initial
 condition with no time stepper in the way.
