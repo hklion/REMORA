@@ -6,9 +6,9 @@ using namespace amrex;
 /**
  * Vertical viscosity Akv and diffusivities Akt of the KPP scheme of Large et al. (1994), at
  * the interior w-levels from the old-time velocity and tracers: shear instability, internal
- * wave breaking and double diffusion in the ocean interior, then the surface boundary layer,
- * then convection on top of both. Corresponds to lmd_vmix.F (lmd_vmix_tile and
- * lmd_finish_tile) and lmd_skpp.F, without the bottom boundary layer.
+ * wave breaking and double diffusion in the ocean interior, then the surface and the bottom
+ * boundary layers, then convection on top of them. Corresponds to lmd_vmix.F (lmd_vmix_tile
+ * and lmd_finish_tile), lmd_skpp.F and lmd_bkpp.F.
  *
  * @param[in   ] lev  level to operate on
  */
@@ -191,7 +191,7 @@ REMORA::kpp_vmix (int lev)
         });
 
         // As in ROMS, the coefficients at the bottom and the surface are zero. The vertical
-        // solves do not use them, but the surface boundary layer can read the surface one.
+        // solves do not use them, but the boundary layers can read them.
         ParallelFor(bx2d, [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
             Akv(i,j,0) = Real(0.0);
@@ -206,14 +206,22 @@ REMORA::kpp_vmix (int lev)
     if (solverChoice.kpp_surface_layer) {
         kpp_surface_layer_depth(lev);
         if (solverChoice.kpp_shapiro) {
-            kpp_shapiro_filter(lev);
+            kpp_shapiro_filter(lev, vec_hsbl);
         }
         kpp_surface_layer_mixing(lev);
     }
 
+    if (solverChoice.kpp_bottom_layer) {
+        kpp_bottom_layer_depth(lev);
+        if (solverChoice.kpp_shapiro) {
+            kpp_shapiro_filter(lev, vec_hbbl);
+        }
+        kpp_bottom_layer_mixing(lev);
+    }
+
     if (convec) {
         // Convection where the column is statically unstable, added after the boundary
-        // layer, as in ROMS lmd_finish_tile
+        // layers, as in ROMS lmd_finish_tile
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif

@@ -857,13 +857,14 @@ struct SolverChoice {
         }
 
         // Read in KPP switches, which correspond to the ROMS CPP options LMD_RIMIX,
-        // LMD_CONVEC, LMD_DDMIX, LMD_SKPP, LMD_NONLOCAL, LMD_SHAPIRO, RI_SPLINES, RI_HORAVG
-        // and RI_VERAVG
+        // LMD_CONVEC, LMD_DDMIX, LMD_SKPP, LMD_BKPP, LMD_NONLOCAL, LMD_SHAPIRO, RI_SPLINES,
+        // RI_HORAVG and RI_VERAVG
         if (vert_mixing_type == VertMixingType::kpp) {
             pp.queryAdd("kpp_rimix", kpp_rimix);
             pp.queryAdd("kpp_convec", kpp_convec);
             pp.queryAdd("kpp_ddmix", kpp_ddmix);
             pp.queryAdd("kpp_surface_layer", kpp_surface_layer);
+            pp.queryAdd("kpp_bottom_layer", kpp_bottom_layer);
             const bool nonlocal_set = pp.queryAdd("kpp_nonlocal", kpp_nonlocal);
             const bool shapiro_set = pp.queryAdd("kpp_shapiro", kpp_shapiro);
             pp.queryAdd("kpp_ri_splines", kpp_ri_splines);
@@ -874,17 +875,23 @@ struct SolverChoice {
                 amrex::Abort("remora.kpp_ri_horavg and remora.kpp_ri_veravg need "
                              "remora.kpp_ri_splines = false");
             }
-            // The nonlocal transport and the filter act on the surface boundary layer only
+            // The nonlocal transport acts in the surface boundary layer only, and the filter on
+            // the depths of the boundary layers
             if (!kpp_surface_layer) {
-                if ((nonlocal_set && kpp_nonlocal) || (shapiro_set && kpp_shapiro)) {
-                    amrex::Abort("remora.kpp_nonlocal and remora.kpp_shapiro need "
-                                 "remora.kpp_surface_layer = true");
+                if (nonlocal_set && kpp_nonlocal) {
+                    amrex::Abort("remora.kpp_nonlocal needs remora.kpp_surface_layer = true");
                 }
                 kpp_nonlocal = false;
+            }
+            if (!kpp_surface_layer && !kpp_bottom_layer) {
+                if (shapiro_set && kpp_shapiro) {
+                    amrex::Abort("remora.kpp_shapiro needs remora.kpp_surface_layer or "
+                                 "remora.kpp_bottom_layer = true");
+                }
                 kpp_shapiro = false;
             }
-            amrex::Print() << "WARNING: remora.vertical_mixing_type = kpp is EXPERIMENTAL. "
-                           << "It has no bottom boundary layer." << std::endl;
+            amrex::Print() << "WARNING: remora.vertical_mixing_type = kpp is EXPERIMENTAL."
+                           << std::endl;
         }
 
         // Read and compute inverse nudging coeffs from inputs given in days,
@@ -1100,9 +1107,10 @@ struct SolverChoice {
     bool kpp_rimix  = true;
     bool kpp_convec = true;
     bool kpp_ddmix  = true;
-    // KPP surface boundary layer, its nonlocal transport of temperature and salinity, and a
-    // Shapiro filter of the boundary layer depth
+    // KPP surface and bottom boundary layers, the nonlocal transport of temperature and
+    // salinity in the surface layer, and a Shapiro filter of the boundary layer depths
     bool kpp_surface_layer = true;
+    bool kpp_bottom_layer  = true;
     bool kpp_nonlocal      = true;
     bool kpp_shapiro       = false;
     // Gradient Richardson number from spline-fitted shear, or smoothed finite differences

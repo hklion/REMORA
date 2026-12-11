@@ -26,12 +26,10 @@ kpp_surface_forcing (int i, int j,
                      Array4<Real const> const& alpha, Array4<Real const> const& beta,
                      Array4<Real const> const& mskr, Real g, Real Hscale2)
 {
-    const Real su = Real(0.5) * (sustr(i,j,0) + sustr(i+1,j,0));
-    const Real sv = Real(0.5) * (svstr(i,j,0) + svstr(i,j+1,0));
     // srflx is in W/m2 and exists only with surface fluxes that include the shortwave
     const Real sw = srflx ? srflx(i,j,0) * Hscale2 : Real(0.0);
     KPPSurfaceForcing sf;
-    sf.ustar = std::sqrt(std::sqrt(su * su + sv * sv)) * mskr(i,j,0);
+    sf.ustar = kpp_friction_velocity(i, j, sustr, svstr, mskr);
     sf.Bo = g * (alpha(i,j,0) * (stflx(i,j,0,Temp_comp) - sw)
                  - beta(i,j,0) * stflx(i,j,0,Salt_comp));
     sf.Bosol = g * alpha(i,j,0) * sw;
@@ -108,49 +106,7 @@ REMORA::kpp_surface_layer_depth (int lev)
                                                              alpha, beta, mskr, g, Hscale2);
             const Real zsurf = z_w(i,j,N+1);
 
-            if (splines) {
-                // Conservative parabolic splines, with zero derivatives at the bottom and
-                // surface
-                FC(i,j,0) = Real(0.0);
-                dR(i,j,0) = Real(0.0);
-                dU(i,j,0) = Real(0.0);
-                dV(i,j,0) = Real(0.0);
-                for (int k = 1; k <= N; ++k) {
-                    const Real cff = Real(1.0) / (Real(2.0) * Hz(i,j,k)
-                                                  + Hz(i,j,k-1) * (Real(2.0) - FC(i,j,k-1)));
-                    FC(i,j,k) = cff * Hz(i,j,k);
-                    dR(i,j,k) = cff * (Real(6.0) * (pden(i,j,k) - pden(i,j,k-1))
-                                       - Hz(i,j,k-1) * dR(i,j,k-1));
-                    dU(i,j,k) = cff * (Real(3.0) * (u(i  ,j,k) - u(i  ,j,k-1)
-                                                  + u(i+1,j,k) - u(i+1,j,k-1))
-                                       - Hz(i,j,k-1) * dU(i,j,k-1));
-                    dV(i,j,k) = cff * (Real(3.0) * (v(i,j  ,k) - v(i,j  ,k-1)
-                                                  + v(i,j+1,k) - v(i,j+1,k-1))
-                                       - Hz(i,j,k-1) * dV(i,j,k-1));
-                }
-                dR(i,j,N+1) = Real(0.0);
-                dU(i,j,N+1) = Real(0.0);
-                dV(i,j,N+1) = Real(0.0);
-                for (int k = N; k >= 1; --k) {
-                    dR(i,j,k) -= FC(i,j,k) * dR(i,j,k+1);
-                    dU(i,j,k) -= FC(i,j,k) * dU(i,j,k+1);
-                    dV(i,j,k) -= FC(i,j,k) * dV(i,j,k+1);
-                }
-            } else {
-                for (int k = 1; k <= N; ++k) {
-                    Real cff = Real(1.0) / (z_r(i,j,k) - z_r(i,j,k-1));
-                    dR(i,j,k) = cff * (pden(i,j,k) - pden(i,j,k-1));
-                    cff *= Real(0.5);
-                    dU(i,j,k) = cff * (u(i,j,k) - u(i,j,k-1) + u(i+1,j,k) - u(i+1,j,k-1));
-                    dV(i,j,k) = cff * (v(i,j,k) - v(i,j,k-1) + v(i,j+1,k) - v(i,j+1,k-1));
-                }
-                dR(i,j,0) = Real(0.0);
-                dU(i,j,0) = Real(0.0);
-                dV(i,j,0) = Real(0.0);
-                dR(i,j,N+1) = Real(0.0);
-                dU(i,j,N+1) = Real(0.0);
-                dV(i,j,N+1) = Real(0.0);
-            }
+            kpp_column_derivatives(i, j, N, splines, pden, u, v, Hz, z_r, FC, dR, dU, dV);
 
             // Reference values at the surface, from the reconstruction in the top cell
             const Real Rref = pden(i,j,N) + Hz(i,j,N) * (third * dR(i,j,N+1) + sixth * dR(i,j,N));
@@ -213,14 +169,15 @@ REMORA::kpp_surface_layer_depth (int lev)
 }
 
 /**
- * Smooth the depth of the KPP surface boundary layer with a Shapiro filter: a 1-2-1 average in
- * y, then in x, over wet cells, then limit it to the water column again. Corresponds to
- * shapiro2d_tile in shapiro.F and the limits after it in lmd_skpp_tile (LMD_SHAPIRO).
+ * Smooth the depth of a KPP boundary layer with a Shapiro filter: a 1-2-1 average in y, then
+ * in x, over wet cells, then limit it to the water column again. Corresponds to shapiro2d_tile
+ * in shapiro.F and the limits after it in lmd_skpp_tile and lmd_bkpp_tile (LMD_SHAPIRO).
  *
- * @param[in   ] lev  level to operate on
+ * @param[in   ] lev      level to operate on
+ * @param[inout] vec_hbl  z coordinate of the base or top of the layer, hsbl or hbbl [m]
  */
 void
-REMORA::kpp_shapiro_filter (int lev)
+REMORA::kpp_shapiro_filter (int lev, Vector<std::unique_ptr<MultiFab>>& vec_hbl)
 {
     BL_PROFILE("REMORA::kpp_shapiro_filter()");
 
@@ -228,18 +185,18 @@ REMORA::kpp_shapiro_filter (int lev)
 
     // Zero-gradient ghost cells at physical edges, as ROMS's bc_r2d. The filter reads this
     // copy, so that no tile reads values another tile has already filtered.
-    FillPatch(lev, t_old[lev], *vec_hsbl[lev], GetVecOfPtrs(vec_hsbl), foextrap_periodic_bc());
-    MultiFab hsbl_unfiltered(vec_hsbl[lev]->boxArray(), vec_hsbl[lev]->DistributionMap(), 1,
-                             IntVect(1,1,0));
-    MultiFab::Copy(hsbl_unfiltered, *vec_hsbl[lev], 0, 0, 1, IntVect(1,1,0));
+    FillPatch(lev, t_old[lev], *vec_hbl[lev], GetVecOfPtrs(vec_hbl), foextrap_periodic_bc());
+    MultiFab hbl_unfiltered(vec_hbl[lev]->boxArray(), vec_hbl[lev]->DistributionMap(), 1,
+                            IntVect(1,1,0));
+    MultiFab::Copy(hbl_unfiltered, *vec_hbl[lev], 0, 0, 1, IntVect(1,1,0));
 
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
-    for (MFIter mfi(*vec_hsbl[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi)
+    for (MFIter mfi(*vec_hbl[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi)
     {
-        Array4<Real      > const& hsbl = vec_hsbl[lev]->array(mfi);
-        Array4<Real const> const& A    = hsbl_unfiltered.const_array(mfi);
+        Array4<Real      > const& hbl  = vec_hbl[lev]->array(mfi);
+        Array4<Real const> const& A    = hbl_unfiltered.const_array(mfi);
         Array4<Real const> const& m    = vec_mskr[lev]->const_array(mfi);
         Array4<Real const> const& z_w  = vec_z_w[lev]->const_array(mfi);
 
@@ -263,7 +220,7 @@ REMORA::kpp_shapiro_filter (int lev)
                                              * m(i-1,j,0) * m(i+1,j,0) * m(i,j,0);
             h = amrex::min(h, z_w(i,j,N+1));
             h = amrex::max(h, z_w(i,j,0));
-            hsbl(i,j,0) = h * m(i,j,0);
+            hbl(i,j,0) = h * m(i,j,0);
         });
     }
 }
@@ -327,15 +284,7 @@ REMORA::kpp_surface_layer_mixing (int lev)
             const Real hbl = hsbl(i,j,0);
             const Real zbl = zsurf - hbl;
 
-            // The w-level whose cell below holds the base of the layer: the levels above it
-            // are in the layer, and it keeps its interior value
-            int ksbl = 1;
-            for (int k = N+1; k >= 2; --k) {
-                if (z_w(i,j,k-1) < hbl) {
-                    ksbl = k;
-                    break;
-                }
-            }
+            const int ksbl = kpp_surface_layer_index(i, j, N, hbl, z_w);
 
             // Buoyancy flux and velocity scales at the base of the layer
             const Real bfsfc = (sf.Bo + sf.Bosol
@@ -372,10 +321,7 @@ REMORA::kpp_surface_layer_mixing (int lev)
                 Gs1 = K_bl / (zbl * wbl.ws + eps) * m;
                 dGs1dS = amrex::min(Real(0.0), -dK_bl / (wbl.ws + eps) - K_bl * f1);
             } else {
-                ksbl = 0;
-                const Real bstr_u = Real(0.5) * (bustr(i,j,0) + bustr(i+1,j,0));
-                const Real bstr_v = Real(0.5) * (bvstr(i,j,0) + bvstr(i,j+1,0));
-                const Real ustarb = std::sqrt(std::sqrt(bstr_u * bstr_u + bstr_v * bstr_v)) * m;
+                const Real ustarb = kpp_friction_velocity(i, j, bustr, bvstr, mskr);
                 const Real dK_bl = vonKar * ustarb;
                 const Real K_bl = dK_bl * (hbl - z_w(i,j,0));
                 Gm1 = K_bl / (zbl * wbl.wm + eps) * m;

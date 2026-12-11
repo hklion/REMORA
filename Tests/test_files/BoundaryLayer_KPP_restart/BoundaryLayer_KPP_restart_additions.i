@@ -6,4 +6,4 @@ remora.check_int = 5
 remora.check_file = chk
 remora.plot_file = plt
 remora.plot_vars_3d = salt temp x_velocity y_velocity z_velocity Akv Akt
-remora.plot_vars_2d = hsbl
+remora.plot_vars_2d = hsbl hbbl

@@ -1842,6 +1842,10 @@ values of ROMS ``mod_scalars.F``.
 |                                  |                                      |                   |                |
 |                                  | ``LMD_SKPP``)                        |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_bottom_layer**      | Bottom boundary layer (ROMS          | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | ``LMD_BKPP``)                        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
 | **remora.kpp_nonlocal**          | Nonlocal transport of temperature    | true / false      | true           |
 |                                  |                                      |                   |                |
 |                                  | and salinity in the surface layer    |                   |                |
@@ -1850,13 +1854,15 @@ values of ROMS ``mod_scalars.F``.
 |                                  |                                      |                   |                |
 |                                  | ``kpp_surface_layer = true``.        |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
-| **remora.kpp_shapiro**           | Smooth the surface layer depth       | true / false      | false          |
+| **remora.kpp_shapiro**           | Smooth the boundary layer depths     | true / false      | false          |
 |                                  |                                      |                   |                |
 |                                  | horizontally with a Shapiro filter   |                   |                |
 |                                  |                                      |                   |                |
 |                                  | (ROMS ``LMD_SHAPIRO``). Needs        |                   |                |
 |                                  |                                      |                   |                |
-|                                  | ``kpp_surface_layer = true``.        |                   |                |
+|                                  | ``kpp_surface_layer`` or             |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_bottom_layer = true``.         |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
 
 .. _list-of-parameters surface-forcing:

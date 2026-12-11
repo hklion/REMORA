@@ -131,10 +131,10 @@ REMORA::setup_step (int lev, Real time, Real dt_lev)
 
     auto N = Geom(lev).Domain().size()[2]-1; // Number of vertical "levs" aka, NZ
 
-    // The surface alpha and beta, which the bulk fluxes and the KPP surface boundary layer use
-    const bool kpp_surface = solverChoice.vert_mixing_type == VertMixingType::kpp &&
-                             solverChoice.kpp_surface_layer;
-    const bool need_alpha_beta = kpp_surface ||
+    // The surface alpha and beta, which the bulk fluxes and the KPP boundary layers use
+    const bool kpp_layers = solverChoice.vert_mixing_type == VertMixingType::kpp &&
+                            (solverChoice.kpp_surface_layer || solverChoice.kpp_bottom_layer);
+    const bool need_alpha_beta = kpp_layers ||
                                  (solverChoice.bulk_fluxes &&
                                   (!running_with_coupling_driver ||
                                    DriverUsesStateForcing(driver_atmos_forcing_mode)));

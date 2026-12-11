@@ -157,6 +157,7 @@ REMORA::WritePlotFile (int istep_for_plot)
          if (plot_name == "shflux") {varnames_2d_rho.push_back(plot_name); ncomp_mf_2d_rho++;}
          if (plot_name == "rain"  ) {varnames_2d_rho.push_back(plot_name); ncomp_mf_2d_rho++;}
          if (plot_name == "hsbl"  ) {varnames_2d_rho.push_back(plot_name); ncomp_mf_2d_rho++;}
+         if (plot_name == "hbbl"  ) {varnames_2d_rho.push_back(plot_name); ncomp_mf_2d_rho++;}
          if (plot_name == "mask_rho") {varnames_2d_rho.push_back(plot_name); ncomp_mf_2d_rho++;}
          // Spherical coordinates and grid angle exist only when the grid file carried them,
          // which is known only after the grid is read, so an unavailable one is warned
@@ -423,6 +424,10 @@ REMORA::WritePlotFile (int istep_for_plot)
         }
         if (plot_name == "hsbl" ) {
             for (int lev = 0; lev <= finest_level; ++lev) { MultiFab::Copy(mf_2d_rho[lev],*vec_hsbl[lev],0,icomp_rho,1,0); }
+            icomp_rho++;
+        }
+        if (plot_name == "hbbl" ) {
+            for (int lev = 0; lev <= finest_level; ++lev) { MultiFab::Copy(mf_2d_rho[lev],*vec_hbbl[lev],0,icomp_rho,1,0); }
             icomp_rho++;
         }
         if (plot_name == "mask_rho" ) {

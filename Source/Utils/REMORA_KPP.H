@@ -4,6 +4,7 @@
 #include "REMORA_Constants.H"
 
 #include <AMReX_Algorithm.H>
+#include <AMReX_Array4.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 
@@ -105,6 +106,125 @@ kpp_velocity_scales (amrex::Real dist, amrex::Real bflux, amrex::Real ustar)
             : vonKar * std::pow(lmd_as * ustar3 - lmd_cs * zetahat, third);
     }
     return w;
+}
+
+/**
+ * Friction velocity [m/s] at a rho point from a kinematic stress at the u and v points around
+ * it, zero on land. ROMS writes this inline in lmd_skpp.F and lmd_bkpp.F.
+ *
+ * @param[in   ] i, j   rho point
+ * @param[in   ] ustr   kinematic stress in x at u points [m2/s2]
+ * @param[in   ] vstr   kinematic stress in y at v points [m2/s2]
+ * @param[in   ] mskr   land/sea mask at rho points
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real
+kpp_friction_velocity (int i, int j, amrex::Array4<amrex::Real const> const& ustr,
+                       amrex::Array4<amrex::Real const> const& vstr,
+                       amrex::Array4<amrex::Real const> const& mskr)
+{
+    using amrex::Real;
+    const Real su = Real(0.5) * (ustr(i,j,0) + ustr(i+1,j,0));
+    const Real sv = Real(0.5) * (vstr(i,j,0) + vstr(i,j+1,0));
+    return std::sqrt(std::sqrt(su * su + sv * sv)) * mskr(i,j,0);
+}
+
+/**
+ * Vertical derivatives, at the w-levels of a column, of the potential density (dR) and of the
+ * velocity components averaged to the rho point (dU, dV), with zero derivatives at the bottom
+ * (w-level 0) and the surface (N+1). With splines they come from conservative parabolic
+ * splines, using FC as scratch, otherwise from centred differences. Corresponds to the
+ * derivatives that lmd_skpp.F and lmd_bkpp.F both compute (RI_SPLINES or not).
+ *
+ * @param[in   ] i, j     column
+ * @param[in   ] N        index of the top cell
+ * @param[in   ] splines  use parabolic splines
+ * @param[inout] FC       scratch for the splines, at w-levels
+ * @param[  out] dR       derivative of the potential density, at w-levels [kg/m4]
+ * @param[  out] dU       derivative of the x velocity, at w-levels [1/s]
+ * @param[  out] dV       derivative of the y velocity, at w-levels [1/s]
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void
+kpp_column_derivatives (int i, int j, int N, bool splines,
+                        amrex::Array4<amrex::Real const> const& pden,
+                        amrex::Array4<amrex::Real const> const& u,
+                        amrex::Array4<amrex::Real const> const& v,
+                        amrex::Array4<amrex::Real const> const& Hz,
+                        amrex::Array4<amrex::Real const> const& z_r,
+                        amrex::Array4<amrex::Real> const& FC,
+                        amrex::Array4<amrex::Real> const& dR,
+                        amrex::Array4<amrex::Real> const& dU,
+                        amrex::Array4<amrex::Real> const& dV)
+{
+    using amrex::Real;
+    if (splines) {
+        FC(i,j,0) = Real(0.0);
+        dR(i,j,0) = Real(0.0);
+        dU(i,j,0) = Real(0.0);
+        dV(i,j,0) = Real(0.0);
+        for (int k = 1; k <= N; ++k) {
+            const Real cff = Real(1.0) / (Real(2.0) * Hz(i,j,k)
+                                          + Hz(i,j,k-1) * (Real(2.0) - FC(i,j,k-1)));
+            FC(i,j,k) = cff * Hz(i,j,k);
+            dR(i,j,k) = cff * (Real(6.0) * (pden(i,j,k) - pden(i,j,k-1))
+                               - Hz(i,j,k-1) * dR(i,j,k-1));
+            dU(i,j,k) = cff * (Real(3.0) * (u(i  ,j,k) - u(i  ,j,k-1)
+                                          + u(i+1,j,k) - u(i+1,j,k-1))
+                               - Hz(i,j,k-1) * dU(i,j,k-1));
+            dV(i,j,k) = cff * (Real(3.0) * (v(i,j  ,k) - v(i,j  ,k-1)
+                                          + v(i,j+1,k) - v(i,j+1,k-1))
+                               - Hz(i,j,k-1) * dV(i,j,k-1));
+        }
+        dR(i,j,N+1) = Real(0.0);
+        dU(i,j,N+1) = Real(0.0);
+        dV(i,j,N+1) = Real(0.0);
+        for (int k = N; k >= 1; --k) {
+            dR(i,j,k) -= FC(i,j,k) * dR(i,j,k+1);
+            dU(i,j,k) -= FC(i,j,k) * dU(i,j,k+1);
+            dV(i,j,k) -= FC(i,j,k) * dV(i,j,k+1);
+        }
+    } else {
+        for (int k = 1; k <= N; ++k) {
+            Real cff = Real(1.0) / (z_r(i,j,k) - z_r(i,j,k-1));
+            dR(i,j,k) = cff * (pden(i,j,k) - pden(i,j,k-1));
+            cff *= Real(0.5);
+            dU(i,j,k) = cff * (u(i,j,k) - u(i,j,k-1) + u(i+1,j,k) - u(i+1,j,k-1));
+            dV(i,j,k) = cff * (v(i,j,k) - v(i,j,k-1) + v(i,j+1,k) - v(i,j+1,k-1));
+        }
+        dR(i,j,0) = Real(0.0);
+        dU(i,j,0) = Real(0.0);
+        dV(i,j,0) = Real(0.0);
+        dR(i,j,N+1) = Real(0.0);
+        dU(i,j,N+1) = Real(0.0);
+        dV(i,j,N+1) = Real(0.0);
+    }
+}
+
+/**
+ * Index ksbl of the w-level at the base of the KPP surface boundary layer: the base lies in the
+ * cell below it, the levels above it are in the layer, and it keeps its interior coefficients.
+ * It is 0 when the layer reaches the lowest interior w-level, so that every interior level is in
+ * the layer. Corresponds to ksbl in lmd_skpp.F.
+ *
+ * @param[in   ] i, j  column
+ * @param[in   ] N     index of the top cell
+ * @param[in   ] hsbl  z coordinate of the base of the layer [m]
+ * @param[in   ] z_w   z coordinates of the w-levels [m]
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+int
+kpp_surface_layer_index (int i, int j, int N, amrex::Real hsbl,
+                         amrex::Array4<amrex::Real const> const& z_w)
+{
+    if (hsbl <= z_w(i,j,1)) {
+        return 0;
+    }
+    int k = N+1;
+    while (z_w(i,j,k-1) >= hsbl) {
+        --k;
+    }
+    return k;
 }
 
 /** Double-diffusive diffusivities of temperature (nu_ddt) and salinity (nu_dds) [m2/s] */

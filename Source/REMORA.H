@@ -856,11 +856,14 @@ public:
      *  double-diffusive mixing */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_alfaobeta;
     /** \brief Potential density anomaly referenced to the surface [kg/m3 - 1000] (3D), for the
-     *  KPP surface boundary layer */
+     *  KPP boundary layers */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_pden;
     /** \brief Depth of the KPP surface boundary layer, as the z coordinate of its base [m]
      *  (2D, negative) */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_hsbl;
+    /** \brief Height of the KPP bottom boundary layer, as the z coordinate of its top [m]
+     *  (2D, negative) */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_hbbl;
     /** \brief KPP nonlocal transport of temperature and salinity at w-levels, divided by the
      *  diffusivity [tracer units/m] (2 components) */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_ghats;
@@ -1524,11 +1527,15 @@ public:
     void kpp_vmix (int lev);
     /** \brief Find the depth of the KPP surface boundary layer */
     void kpp_surface_layer_depth (int lev);
-    /** \brief Smooth the KPP surface boundary layer depth with a Shapiro filter */
-    void kpp_shapiro_filter (int lev);
+    /** \brief Smooth the depth of a KPP boundary layer with a Shapiro filter */
+    void kpp_shapiro_filter (int lev, amrex::Vector<std::unique_ptr<amrex::MultiFab>>& vec_hbl);
     /** \brief Set the KPP mixing coefficients and nonlocal transport in the surface boundary
      *  layer */
     void kpp_surface_layer_mixing (int lev);
+    /** \brief Find the height of the KPP bottom boundary layer */
+    void kpp_bottom_layer_depth (int lev);
+    /** \brief Set the KPP mixing coefficients in the bottom boundary layer */
+    void kpp_bottom_layer_mixing (int lev);
     /** \brief Initialize GLS variables */
     void init_gls_vmix (int lev, SolverChoice solver_choice);
     /** \brief Prestep for GLS calculation */

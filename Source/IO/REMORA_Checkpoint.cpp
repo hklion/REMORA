@@ -256,9 +256,12 @@ REMORA::WriteCheckpointFile ()
        VisMF::Write(*(vec_Akp[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "Akp"));
        VisMF::Write(*(vec_Akv[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "Akv"));
        VisMF::Write(*(vec_Akt[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "Akt"));
-       // The KPP surface boundary layer depth, which the next step starts from
+       // The KPP boundary layer depths, which the next step starts from
        if (vec_hsbl[lev]) {
            VisMF::Write(*(vec_hsbl[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "hsbl"));
+       }
+       if (vec_hbbl[lev]) {
+           VisMF::Write(*(vec_hbbl[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "hbbl"));
        }
 
        // The end-of-step snapshots a subcycled finer level interpolates between (see
@@ -637,11 +640,15 @@ REMORA::ReadCheckpointFile ()
        VisMF::Read(*(vec_Akp[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Akp"));
        VisMF::Read(*(vec_Akt[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Akt"));
        VisMF::Read(*(vec_Akv[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Akv"));
-       // A checkpoint written without the KPP surface boundary layer leaves its depth zero, as
-       // at the start of a run
+       // A checkpoint written without a KPP boundary layer leaves its depth zero, as at the
+       // start of a run
        const std::string hsbl_name = amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "hsbl");
        if (vec_hsbl[lev] && VisMF::Exist(hsbl_name)) {
            VisMF::Read(*(vec_hsbl[lev]), hsbl_name);
+       }
+       const std::string hbbl_name = amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "hbbl");
+       if (vec_hbbl[lev] && VisMF::Exist(hbbl_name)) {
+           VisMF::Read(*(vec_hbbl[lev]), hbbl_name);
        }
 
        // The subcycling snapshots (see WriteCheckpointFile). A checkpoint written before they

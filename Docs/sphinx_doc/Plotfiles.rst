@@ -301,6 +301,11 @@ not available and writes the plotfile without them.
 |                                | negative; AMReX plotfiles only,    |
 |                                | with the KPP surface layer on      |
 +--------------------------------+------------------------------------+
+| **hbbl**                       | height of the top of the KPP       |
+|                                | bottom boundary layer [m],         |
+|                                | negative; AMReX plotfiles only,    |
+|                                | with the KPP bottom layer on       |
++--------------------------------+------------------------------------+
 | **mask_rho**                   | rho-point mask (sea = 1, land = 0) |
 +--------------------------------+------------------------------------+
 | **mask_u**                     | u-point mask (sea = 1, land = 0)   |

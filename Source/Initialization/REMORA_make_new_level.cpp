@@ -631,6 +631,7 @@ void REMORA::resize_stuff(int lev)
     vec_alfaobeta.resize(lev+1);
     vec_pden.resize(lev+1);
     vec_hsbl.resize(lev+1);
+    vec_hbbl.resize(lev+1);
     vec_ghats.resize(lev+1);
 
     vec_DUon.resize(lev+1);
@@ -887,20 +888,28 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_ddmix) {
         vec_alfaobeta[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
     }
-    if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_surface_layer) {
+    if (solverChoice.vert_mixing_type == VertMixingType::kpp &&
+        (solverChoice.kpp_surface_layer || solverChoice.kpp_bottom_layer)) {
         vec_pden[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
-        // As in ROMS, the first step starts from a boundary layer of zero depth
-        vec_hsbl[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
-        vec_hsbl[lev]->setVal(zero);
         // The bulk fluxes allocate the surface alpha and beta when they are on
         if (!solverChoice.bulk_fluxes && !solverChoice.atm2ocn_flux_mode) {
             vec_alpha[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
             vec_beta[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
         }
+    }
+    if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_surface_layer) {
+        // As in ROMS, the first step starts from a boundary layer of zero depth
+        vec_hsbl[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        vec_hsbl[lev]->setVal(zero);
         if (solverChoice.kpp_nonlocal) {
             vec_ghats[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,NAT,IntVect(0,0,0)));
             vec_ghats[lev]->setVal(zero);
         }
+    }
+    if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_bottom_layer) {
+        // As in ROMS, the first step starts from a bottom boundary layer whose top is at z = 0
+        vec_hbbl[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        vec_hbbl[lev]->setVal(zero);
     }
 
     vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));

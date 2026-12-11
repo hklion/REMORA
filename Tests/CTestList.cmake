@@ -779,7 +779,7 @@ compose_test_input(BoundaryLayer_KPP_tiled BoundaryLayer)
 add_test_layout(BoundaryLayer_KPP_tiled BoundaryLayer_KPP_tiled "remora_exec" "plt00010" "none"
     "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
 # The KPP surface boundary layer, its nonlocal transport under surface cooling, and the Shapiro
-# filter of its depth must each change the answer
+# filter of the layer depths must each change the answer
 compose_test_input(BoundaryLayer_KPP_surface_layer BoundaryLayer)
 add_test_r_selfdiffer(BoundaryLayer_KPP_surface_layer "remora_exec" "plt00010"
     "remora.kpp_surface_layer=true" "remora.kpp_surface_layer=false")
@@ -799,7 +799,15 @@ compose_test_input(BoundaryLayer_KPP_restart BoundaryLayer)
 add_test_restart_exact(BoundaryLayer_KPP_restart "remora_exec" "plt00010" "chk00005")
 compose_test_input(BoundaryLayer_KPP_nonlocal_abort BoundaryLayer)
 add_test_abort(BoundaryLayer_KPP_nonlocal_abort "remora_exec"
-    "remora.kpp_nonlocal and remora.kpp_shapiro need remora.kpp_surface_layer = true")
+    "remora.kpp_nonlocal needs remora.kpp_surface_layer = true")
+compose_test_input(BoundaryLayer_KPP_shapiro_abort BoundaryLayer)
+add_test_abort(BoundaryLayer_KPP_shapiro_abort "remora_exec"
+    "remora.kpp_shapiro needs remora.kpp_surface_layer or remora.kpp_bottom_layer = true")
+# The KPP bottom boundary layer must change the answer. BoundaryLayer starts at rest, so its
+# bottom layer has no thickness in the first steps.
+compose_test_input(Channel_Test_KPP_bottom_layer Channel_Test)
+add_test_r_selfdiffer(Channel_Test_KPP_bottom_layer "remora_exec" "plt00010"
+    "remora.kpp_bottom_layer=true" "remora.kpp_bottom_layer=false")
 add_test_r(DogboneAnalytic              "remora_exec" "plt00010")
 add_test_r(DogboneAnalytic_MLvel        "remora_exec" "plt_ml00010")
 # MLvel with cf_avgdown_volume_weighted: must match its own gold and differ from MLvel's, so

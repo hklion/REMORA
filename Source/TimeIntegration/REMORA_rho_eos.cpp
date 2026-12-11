@@ -13,7 +13,7 @@ using namespace amrex;
  * @param[  out] beta     saline contraction coefficient
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
  * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
- *                         surface boundary layer
+ *                         boundary layers
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -61,7 +61,7 @@ REMORA::rho_eos (const Box& bx,
  * @param[  out] beta     saline contraction coefficient at the surface
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
  * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
- *                         surface boundary layer
+ *                         boundary layers
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -199,7 +199,7 @@ REMORA::lin_eos (const Box& bx,
  * @param[  out] beta     saline contraction coefficient
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
  * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
- *                         surface boundary layer
+ *                         boundary layers
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -240,8 +240,8 @@ REMORA::nonlin_eos (const Box& bx,
     FArrayBox fab_DbulkDS(bx,1,amrex::The_Async_Arena()); auto DbulkDS = fab_DbulkDS.array();
     FArrayBox fab_Dden1DS(bx,1,amrex::The_Async_Arena()); auto Dden1DS = fab_Dden1DS.array();
 
-    // The caller passes alpha and beta only when the bulk fluxes or the KPP surface boundary
-    // layer use them
+    // The caller passes alpha and beta only when the bulk fluxes or the KPP boundary layers use
+    // them
     bool calc_alpha_beta = alpha && beta;
     // The derivatives are needed at every level for KPP double diffusion
     bool calc_derivatives = calc_alpha_beta || alfaobeta;
