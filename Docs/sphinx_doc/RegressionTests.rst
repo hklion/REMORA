@@ -795,8 +795,10 @@ the gustiness gives it and takes the direction of whatever round-off remains.
 KPP vertical mixing tests
 -------------------------
 
-These cover the interior mixing of **remora.vertical_mixing_type = kpp**. The comparisons run
-the case twice, with an option on and off, and need no reference file.
+These cover **remora.vertical_mixing_type = kpp**. The comparisons run the case twice, with an
+option on and off, and need no reference file. Upwelling_KPP_convection and the tests of the
+Richardson number averages turn the surface boundary layer off, since in BoundaryLayer it
+replaces the interior coefficients wherever the shear mixes.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
@@ -828,6 +830,30 @@ the case twice, with an option on and off, and need no reference file.
 | BoundaryLayer_KPP_tiled         | 39 4 30  | with both averages on, small tiles give the same        |
 |                                 |          |                                                         |
 |                                 |          | answer as one tile per box, bitwise                     |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_surface_layer | 39 4 30  | the surface boundary layer changes the answer           |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_nonlocal      | 39 4 30  | under surface cooling (``air_temperature = 5``), the    |
+|                                 |          |                                                         |
+|                                 |          | nonlocal transport changes the answer                   |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_shapiro       | 39 4 30  | the Shapiro filter of the surface layer depth changes   |
+|                                 |          |                                                         |
+|                                 |          | the answer                                              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | with the Shapiro filter on, small tiles give the same   |
+| shapiro_tiled                   |          |                                                         |
+|                                 |          | answer as one tile per box, bitwise                     |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_restart       | 39 4 30  | under surface cooling, a run restarted from step 5      |
+|                                 |          |                                                         |
+|                                 |          | matches the continuous run at step 10, bitwise, so the  |
+|                                 |          |                                                         |
+|                                 |          | checkpoint carries the surface layer depth              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | the nonlocal transport requested without the surface    |
+| nonlocal_abort                  |          |                                                         |
+|                                 |          | boundary layer is rejected                              |
 +---------------------------------+----------+---------------------------------------------------------+
 | Upwelling_KPP_ri\_              | 41 80 16 | an average of the Richardson number requested with      |
 | smoothing_abort                 |          |                                                         |

@@ -296,6 +296,11 @@ not available and writes the plotfile without them.
 +--------------------------------+------------------------------------+
 | **rain**                       | rain rate [kg/m2/s]                |
 +--------------------------------+------------------------------------+
+| **hsbl**                       | height of the base of the KPP      |
+|                                | surface boundary layer [m],        |
+|                                | negative; AMReX plotfiles only,    |
+|                                | with the KPP surface layer on      |
++--------------------------------+------------------------------------+
 | **mask_rho**                   | rho-point mask (sea = 1, land = 0) |
 +--------------------------------+------------------------------------+
 | **mask_u**                     | u-point mask (sea = 1, land = 0)   |

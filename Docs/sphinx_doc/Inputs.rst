@@ -1836,6 +1836,26 @@ values of ROMS ``mod_scalars.F``.
 |                                  |                                      |                   |                |
 |                                  | Needs ``kpp_ri_splines = false``.    |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_surface_layer**     | Surface boundary layer (ROMS         | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | ``LMD_SKPP``)                        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_nonlocal**          | Nonlocal transport of temperature    | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | and salinity in the surface layer    |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_NONLOCAL``). Needs       |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_shapiro**           | Smooth the surface layer depth       | true / false      | false          |
+|                                  |                                      |                   |                |
+|                                  | horizontally with a Shapiro filter   |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_SHAPIRO``). Needs        |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
 
 .. _list-of-parameters surface-forcing:
 

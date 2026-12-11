@@ -698,6 +698,28 @@ add_test_r_selfdiffer(BoundaryLayer_KPP_ddmix "remora_exec" "plt00010"
 compose_test_input(BoundaryLayer_KPP_tiled BoundaryLayer)
 add_test_layout(BoundaryLayer_KPP_tiled BoundaryLayer_KPP_tiled "remora_exec" "plt00010" "none"
     "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
+# The KPP surface boundary layer, its nonlocal transport under surface cooling, and the Shapiro
+# filter of its depth must each change the answer
+compose_test_input(BoundaryLayer_KPP_surface_layer BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_surface_layer "remora_exec" "plt00010"
+    "remora.kpp_surface_layer=true" "remora.kpp_surface_layer=false")
+compose_test_input(BoundaryLayer_KPP_nonlocal BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_nonlocal "remora_exec" "plt00010"
+    "remora.kpp_nonlocal=true" "remora.kpp_nonlocal=false")
+compose_test_input(BoundaryLayer_KPP_shapiro BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_shapiro "remora_exec" "plt00010"
+    "remora.kpp_shapiro=true" "remora.kpp_shapiro=false")
+# The Shapiro filter reads neighbouring columns, so it must not depend on the tiling either
+compose_test_input(BoundaryLayer_KPP_shapiro_tiled BoundaryLayer)
+add_test_layout(BoundaryLayer_KPP_shapiro_tiled BoundaryLayer_KPP_shapiro_tiled "remora_exec"
+    "plt00010" "none"
+    "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
+# A restart must carry the surface boundary layer depth, which the next step starts from
+compose_test_input(BoundaryLayer_KPP_restart BoundaryLayer)
+add_test_restart_exact(BoundaryLayer_KPP_restart "remora_exec" "plt00010" "chk00005")
+compose_test_input(BoundaryLayer_KPP_nonlocal_abort BoundaryLayer)
+add_test_abort(BoundaryLayer_KPP_nonlocal_abort "remora_exec"
+    "remora.kpp_nonlocal and remora.kpp_shapiro need remora.kpp_surface_layer = true")
 add_test_r(DogboneAnalytic              "remora_exec" "plt00010")
 add_test_r(DogboneAnalytic_MLvel        "remora_exec" "plt_ml00010")
 # MLvel with cf_avgdown_volume_weighted: must match its own gold and differ from MLvel's, so

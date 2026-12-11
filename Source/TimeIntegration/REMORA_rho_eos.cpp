@@ -12,6 +12,8 @@ using namespace amrex;
  * @param[  out] alpha    thermal expansion coefficient
  * @param[  out] beta     saline contraction coefficient
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
+ * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
+ *                         surface boundary layer
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -29,6 +31,7 @@ REMORA::rho_eos (const Box& bx,
                 const Array4<Real      >& alpha,
                 const Array4<Real      >& beta,
                 const Array4<Real      >& alfaobeta,
+                const Array4<Real      >& pden,
                 const Array4<Real const>& Hz,
                 const Array4<Real const>& z_w,
                 const Array4<Real const>& z_r,
@@ -37,10 +40,11 @@ REMORA::rho_eos (const Box& bx,
                 const int N)
 {
     if (solverChoice.eos_type == EOSType::linear) {
-        lin_eos(bx, state, rho, rhoA, rhoS, bvf, alfaobeta, Hz, z_w, z_r, h, mskr, N);
+        lin_eos(bx, state, rho, rhoA, rhoS, bvf, alpha, beta, alfaobeta, pden, Hz, z_w, z_r, h,
+                mskr, N);
     } else if (solverChoice.eos_type == EOSType::nonlinear) {
-        nonlin_eos(bx, state, rho, rhoA, rhoS, bvf, alpha, beta, alfaobeta, Hz, z_w, z_r, h, mskr,
-                   N);
+        nonlin_eos(bx, state, rho, rhoA, rhoS, bvf, alpha, beta, alfaobeta, pden, Hz, z_w, z_r, h,
+                   mskr, N);
     } else {
         Abort("Unknown EOS type in rho_eos");
     }
@@ -53,7 +57,11 @@ REMORA::rho_eos (const Box& bx,
  * @param[  out] rhoA     vertically-averaged density
  * @param[  out] rhoS     density perturbation
  * @param[  out] bvf      Brunt-Vaisala frequency
+ * @param[  out] alpha    thermal expansion coefficient at the surface
+ * @param[  out] beta     saline contraction coefficient at the surface
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
+ * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
+ *                         surface boundary layer
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -68,7 +76,10 @@ REMORA::lin_eos (const Box& bx,
                 const Array4<Real      >& rhoA,
                 const Array4<Real      >& rhoS,
                 const Array4<Real      >& bvf,
+                const Array4<Real      >& alpha,
+                const Array4<Real      >& beta,
                 const Array4<Real      >& alfaobeta,
+                const Array4<Real      >& pden,
                 const Array4<Real const>& Hz,
                 const Array4<Real const>& z_w,
                 const Array4<Real const>& z_r,
@@ -141,6 +152,12 @@ REMORA::lin_eos (const Box& bx,
     {
         bvf(i,j,k) = -gorho0 * (rho(i,j,k)-rho(i,j,k-1)) / (z_r(i,j,k)-z_r(i,j,k-1));
     });
+    // Zero at the bottom and surface, as in ROMS; the KPP surface layer reads the bottom value
+    ParallelFor(makeSlab(bx,2,0), [=] AMREX_GPU_DEVICE (int i, int j, int)
+    {
+        bvf(i,j,0) = Real(0.0);
+        bvf(i,j,N+1) = Real(0.0);
+    });
 
     if (alfaobeta) {
         // As in ROMS, the ratio is Tcoef when Scoef is zero
@@ -149,6 +166,24 @@ REMORA::lin_eos (const Box& bx,
         ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
         {
             alfaobeta(i,j,k) = ratio;
+        });
+    }
+    if (alpha && beta) {
+        // Their magnitudes, as in ROMS
+        const Real abs_Tcoef = std::abs(Tcoef);
+        const Real abs_Scoef = std::abs(Scoef);
+        ParallelFor(makeSlab(bx,2,0), [=] AMREX_GPU_DEVICE (int i, int j, int )
+        {
+            alpha(i,j,0) = abs_Tcoef;
+            beta(i,j,0) = abs_Scoef;
+        });
+    }
+
+    if (pden) {
+        // The linear equation of state has no pressure dependence
+        ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+        {
+            pden(i,j,k) = rho(i,j,k);
         });
     }
 }
@@ -163,6 +198,8 @@ REMORA::lin_eos (const Box& bx,
  * @param[  out] alpha    thermal expansion coefficient
  * @param[  out] beta     saline contraction coefficient
  * @param[  out] alfaobeta ratio of alpha to beta at every level, for KPP double diffusion
+ * @param[  out] pden     potential density anomaly referenced to the surface, for the KPP
+ *                         surface boundary layer
  * @param[in   ] Hz       vertical cell height
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] z_w      z coordinates at w points
@@ -180,6 +217,7 @@ REMORA::nonlin_eos (const Box& bx,
                 const Array4<Real      >& alpha,
                 const Array4<Real      >& beta,
                 const Array4<Real      >& alfaobeta,
+                const Array4<Real      >& pden,
                 const Array4<Real const>& Hz,
                 const Array4<Real const>& z_w,
                 const Array4<Real const>& z_r,
@@ -202,10 +240,9 @@ REMORA::nonlin_eos (const Box& bx,
     FArrayBox fab_DbulkDS(bx,1,amrex::The_Async_Arena()); auto DbulkDS = fab_DbulkDS.array();
     FArrayBox fab_Dden1DS(bx,1,amrex::The_Async_Arena()); auto Dden1DS = fab_Dden1DS.array();
 
-    // Only calculate alpha and beta if they have a chance of being used in bulk_fluxes
-    // This function's caller has logic to determine whether alpha and beta are
-    // defined, so testing on alpha and beta doubles as a check on the physics
-    bool calc_alpha_beta = solverChoice.bulk_fluxes && alpha && beta;
+    // The caller passes alpha and beta only when the bulk fluxes or the KPP surface boundary
+    // layer use them
+    bool calc_alpha_beta = alpha && beta;
     // The derivatives are needed at every level for KPP double diffusion
     bool calc_derivatives = calc_alpha_beta || alfaobeta;
 //
@@ -262,6 +299,9 @@ REMORA::nonlin_eos (const Box& bx,
         den(i,j,k) = (den1(i,j,k)*bulk(i,j,k)*cff - Real(1000.0)) * mskr(i,j,0);
         // This line may need to move once bluk fluxes are added
         rho(i,j,k) = den(i,j,k);
+        if (pden) {
+            pden(i,j,k) = (den1(i,j,k) - Real(1000.0)) * mskr(i,j,0);
+        }
 
         if (calc_derivatives) {
             Real dCdT3=A01+Tt*(two*A02+Tt*(Real(3.0)*A03+Tt*Real(4.0)*A04));
