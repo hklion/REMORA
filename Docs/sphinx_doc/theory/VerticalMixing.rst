@@ -76,8 +76,9 @@ K-Profile Parameterization (KPP)
 McWilliams and Doney (1994), as ROMS computes it in ``lmd_vmix.F``, ``lmd_skpp.F`` and
 ``lmd_bkpp.F``. At each interior w-level, :math:`K_v` and :math:`K_t` (temperature and salinity)
 are first the sum of the interior contributions below. The surface and then the bottom boundary
-layers replace them near the surface and the bottom, and convection is added last, as in ROMS. Each contribution except internal wave
-breaking can be turned off in the :ref:`inputs file<list-of-parameters-kpp>`. :math:`N^2` is the
+layers replace them near the surface and the bottom, and convection is added last, as in ROMS.
+Each contribution except internal wave breaking can be turned off in the
+:ref:`inputs file<list-of-parameters-kpp>`. :math:`N^2` is the
 squared buoyancy frequency. The constants are fixed, with the values of ROMS ``mod_scalars.F``.
 At the bottom and the surface, :math:`K_v` and :math:`K_t` are zero, as in ROMS; the vertical
 mixing does not use them there.
@@ -206,7 +207,8 @@ friction velocity :math:`u_*` of the bottom stress and the buoyancy flux
 :math:`B_f(d) = B_0 + B_{sw}\,[1 - f_{sw}(z_s - z)]`, where :math:`B_0` is formed from the bottom
 temperature and salinity fluxes as above, :math:`B_{sw}` is the surface shortwave buoyancy flux,
 and :math:`z_s - z` is the depth below the surface. REMORA's bottom tracer fluxes are zero, so
-:math:`B_f` is the shortwave absorbed above that depth and never destabilizes.
+:math:`B_f` is the buoyancy of the shortwave absorbed above that depth, which destabilizes only
+where :math:`\alpha < 0`.
 
 The height :math:`h` of the layer is the lowest height where the bulk Richardson number, with
 the bottom values of the reconstruction in the bottom cell as reference, reaches

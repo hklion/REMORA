@@ -808,6 +808,15 @@ add_test_abort(BoundaryLayer_KPP_shapiro_abort "remora_exec"
 compose_test_input(Channel_Test_KPP_bottom_layer Channel_Test)
 add_test_r_selfdiffer(Channel_Test_KPP_bottom_layer "remora_exec" "plt00010"
     "remora.kpp_bottom_layer=true" "remora.kpp_bottom_layer=false")
+# The Shapiro filter of the bottom layer height must change the answer, and must not depend on
+# the tiling. Channel_Test varies in both x and y.
+compose_test_input(Channel_Test_KPP_bottom_shapiro Channel_Test)
+add_test_r_selfdiffer(Channel_Test_KPP_bottom_shapiro "remora_exec" "plt00010"
+    "remora.kpp_shapiro=true" "remora.kpp_shapiro=false")
+compose_test_input(Channel_Test_KPP_bottom_tiled Channel_Test)
+add_test_layout(Channel_Test_KPP_bottom_tiled Channel_Test_KPP_bottom_tiled "remora_exec"
+    "plt00010" "none"
+    "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
 add_test_r(DogboneAnalytic              "remora_exec" "plt00010")
 add_test_r(DogboneAnalytic_MLvel        "remora_exec" "plt_ml00010")
 # MLvel with cf_avgdown_volume_weighted: must match its own gold and differ from MLvel's, so

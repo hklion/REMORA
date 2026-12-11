@@ -863,7 +863,7 @@ replaces the interior coefficients wherever the shear mixes.
 |                                 |          |                                                         |
 |                                 |          | nonlocal transport changes the answer                   |
 +---------------------------------+----------+---------------------------------------------------------+
-| BoundaryLayer_KPP_shapiro       | 39 4 30  | the Shapiro filter of the boundary layer depths changes |
+| BoundaryLayer_KPP_shapiro       | 39 4 30  | the Shapiro filter of the surface layer depth changes   |
 |                                 |          |                                                         |
 |                                 |          | the answer                                              |
 +---------------------------------+----------+---------------------------------------------------------+
@@ -889,6 +889,14 @@ replaces the interior coefficients wherever the shear mixes.
 |                                 |          |                                                         |
 |                                 |          | initial current sheared down to the bottom              |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_KPP_bottom_shapiro | 20 60 50 | with the surface layer off, the Shapiro filter of the   |
+|                                 |          |                                                         |
+|                                 |          | bottom layer height changes the answer                  |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_KPP_bottom_tiled   | 20 60 50 | with the bottom layer and its Shapiro filter, small     |
+|                                 |          |                                                         |
+|                                 |          | tiles give the same answer as one tile per box, bitwise |
++---------------------------------+----------+---------------------------------------------------------+
 | Upwelling_KPP_ri\_              | 41 80 16 | an average of the Richardson number requested with      |
 | smoothing_abort                 |          |                                                         |
 |                                 |          | the spline shear is rejected                            |
@@ -901,8 +909,9 @@ outside them is exercised; the periodic y edges are not. No test checks the doub
 of the nonlinear equation of state: BoundaryLayer's temperature and salinity both stabilize, so
 they are in neither double-diffusive regime.
 
-REMORA's bottom tracer fluxes are zero, so the bottom buoyancy flux is never destabilizing and the
-bottom layer height of the previous step never changes the answer. The restart test therefore
+REMORA's bottom tracer fluxes are zero, so with a positive thermal expansion coefficient the bottom
+buoyancy flux is never destabilizing and the bottom layer height of the previous step never changes
+the answer. The restart test therefore
 cannot show that the checkpoint carries it.
 
 Grid input tests
