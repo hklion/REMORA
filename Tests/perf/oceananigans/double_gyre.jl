@@ -4,22 +4,33 @@
 #   julia --project=. -t 1 double_gyre.jl --arch CPU --size 128 256 32 --dt 900 \
 #         --ndtfast 20 --warmup 10 --steps 50
 #
-# Prints one line starting with RESULT that run_bench.py reads.
+# With --partition Rx Ry (Rx * Ry > 1) the domain is split over Rx * Ry MPI ranks, one GPU
+# each on GPU, and the script must be started with that many ranks:
+#
+#   srun -n 4 julia --project=. double_gyre.jl --arch GPU --partition 1 4 ...
+#
+# Rank 0 prints one line starting with RESULT that run_bench.py reads.
 
 using Oceananigans
+using Oceananigans.Architectures: on_architecture
+using Oceananigans.BoundaryConditions: fill_halo_regions!
 using Printf
 
 function parse_args(args)
     opts = Dict{String,Any}("arch" => "CPU", "size" => (54, 108, 16), "dt" => 3600.0,
                             "ndtfast" => 20, "substeps" => 0, "warmup" => 10,
                             "steps" => 50, "float" => "Float64", "diag_every" => 0,
-                            "dump" => "")
+                            "dump" => "", "partition" => (1, 1))
     i = 1
     while i <= length(args)
         a = args[i]
         if a == "--size"
             opts["size"] = (parse(Int, args[i+1]), parse(Int, args[i+2]), parse(Int, args[i+3]))
             i += 4
+            continue
+        elseif a == "--partition"
+            opts["partition"] = (parse(Int, args[i+1]), parse(Int, args[i+2]))
+            i += 3
             continue
         elseif a == "--arch";       opts["arch"] = args[i+1]
         elseif a == "--dt";         opts["dt"] = parse(Float64, args[i+1])
@@ -42,11 +53,33 @@ FT = opts["float"] == "Float32" ? Float32 : Float64
 
 if opts["arch"] == "GPU"
     using CUDA
-    arch = GPU()
-    sync() = CUDA.synchronize()
+    child_arch = GPU()
+    device_sync() = CUDA.synchronize()
 else
-    arch = CPU()
-    sync() = nothing
+    child_arch = CPU()
+    device_sync() = nothing
+end
+
+Rx, Ry = opts["partition"]
+const distributed = Rx * Ry > 1
+if distributed
+    using MPI
+    using Oceananigans.DistributedComputations: reconstruct_global_field
+    MPI.Init()
+    const comm = MPI.COMM_WORLD
+    arch = Distributed(child_arch; partition = Partition(Rx, Ry))
+    const rank = MPI.Comm_rank(comm)
+    const nranks = MPI.Comm_size(comm)
+    allsum(x) = MPI.Allreduce(x, +, comm)
+    allmax(x) = MPI.Allreduce(x, max, comm)
+    barrier() = MPI.Barrier(comm)
+else
+    arch = child_arch
+    const rank = 0
+    const nranks = 1
+    allsum(x) = x
+    allmax(x) = x
+    barrier() = nothing
 end
 
 Nx, Ny, Nz = opts["size"]
@@ -66,6 +99,7 @@ const ν_z   = 1.0        # analytic vmix, Akv = Akt
 const rdrag = 8.0e-7     # linear bottom drag (m/s)
 const τ₀    = 0.05       # wind stress amplitude (N/m2)
 
+# size is the global grid; a distributed grid holds this rank's part of it
 grid = RectilinearGrid(arch, FT; size = (Nx, Ny, Nz), halo = (3, 3, 3),
                        x = (0, Lx), y = (0, Ly), z = (-H, 0),
                        topology = (Bounded, Bounded, Bounded))
@@ -119,18 +153,29 @@ Tᵢ(x, y, z) = T0 + val2 * exp(z / 100) * (10 - 0.4 * tanh(z / 100)) - 3 * y / 
 Sᵢ(x, y, z) = 34.5 - 0.001 * z - y / Ly
 set!(model, T = Tᵢ, S = Sᵢ)
 
+# Cell-centred u and v of this rank's cells, as in REMORA's x_velocity / y_velocity. The
+# face past the last cell is a halo face on a rank with a neighbour there.
+function centred_velocities(model)
+    u, v = model.velocities.u, model.velocities.v
+    fill_halo_regions!((u, v))
+    nx, ny, nz = size(model.tracers.T)
+    # Copy whole arrays to the host first: GPU arrays cannot be indexed element by element
+    uh = on_architecture(CPU(), u.data)
+    vh = on_architecture(CPU(), v.data)
+    uf = uh[1:nx+1, 1:ny, 1:nz]
+    vf = vh[1:nx, 1:ny+1, 1:nz]
+    return 0.5 .* (uf[1:end-1, :, :] .+ uf[2:end, :, :]), 0.5 .* (vf[:, 1:end-1, :] .+ vf[:, 2:end, :])
+end
+
 function diagnostics(model)
-    u = Array(interior(model.velocities.u))
-    v = Array(interior(model.velocities.v))
+    uc, vc = centred_velocities(model)
     fs = model.free_surface
     η = Array(interior(hasproperty(fs, :displacement) ? fs.displacement : fs.η))
     T = Array(interior(model.tracers.T))
-    # Cell-centred velocities, as in REMORA's x_velocity / y_velocity plot variables
-    uc = 0.5 .* (u[1:end-1, :, :] .+ u[2:end, :, :])
-    vc = 0.5 .* (v[:, 1:end-1, :] .+ v[:, 2:end, :])
-    ke = 0.5 * sum(uc .^ 2 .+ vc .^ 2) / length(uc)
-    return (; ke, umax = maximum(abs, uc), vmax = maximum(abs, vc),
-            etamax = maximum(abs, η), tmean = sum(T) / length(T))
+    ncell = allsum(length(T))
+    return (; ke = 0.5 * allsum(sum(uc .^ 2 .+ vc .^ 2)) / ncell,
+            umax = allmax(maximum(abs, uc)), vmax = allmax(maximum(abs, vc)),
+            etamax = allmax(maximum(abs, η)), tmean = allsum(sum(T)) / ncell)
 end
 
 Δt = FT(opts["dt"])
@@ -142,9 +187,11 @@ twarm = @elapsed begin
     for _ in 1:nwarm
         time_step!(model, Δt)
     end
-    sync()
+    device_sync()
+    barrier()
 end
 
+# The time of a step is that of the slowest rank.
 elapsed = 0.0
 if diag_every == 0
     # One synchronisation for the whole loop, so GPU launches can overlap
@@ -152,19 +199,19 @@ if diag_every == 0
     for _ in 1:nsteps
         time_step!(model, Δt)
     end
-    sync()
-    elapsed = (time_ns() - t0) / 1e9
+    device_sync()
+    elapsed = allmax((time_ns() - t0) / 1e9)
 else
     for n in 1:nsteps
         global elapsed
         local t0 = time_ns()
         time_step!(model, Δt)
-        sync()
-        elapsed += (time_ns() - t0) / 1e9
+        device_sync()
+        elapsed += allmax((time_ns() - t0) / 1e9)
         if (nwarm + n) % diag_every == 0
             d = diagnostics(model)
-            @printf("DIAG step=%d ke=%.10e umax=%.6e vmax=%.6e etamax=%.6e tmean=%.10e\n",
-                    nwarm + n, d.ke, d.umax, d.vmax, d.etamax, d.tmean)
+            rank == 0 && @printf("DIAG step=%d ke=%.10e umax=%.6e vmax=%.6e etamax=%.6e tmean=%.10e\n",
+                                 nwarm + n, d.ke, d.umax, d.vmax, d.etamax, d.tmean)
         end
     end
 end
@@ -172,18 +219,24 @@ end
 d = diagnostics(model)
 ncell = Nx * Ny * Nz
 
-# Final cell-centred u, v, T, S as raw Float64, each (Nx, Ny, Nz) in column-major order,
-# for compare_fields.py
+# Final cell-centred u, v, T, S of the whole domain as raw Float64, each (Nx, Ny, Nz) in
+# column-major order, for run_bench.py --compare. Every rank takes part in gathering the
+# global fields; rank 0 writes them.
 if !isempty(opts["dump"])
-    u = Array(interior(model.velocities.u))
-    v = Array(interior(model.velocities.v))
-    open(opts["dump"], "w") do io
-        write(io, Float64.(0.5 .* (u[1:end-1, :, :] .+ u[2:end, :, :])))
-        write(io, Float64.(0.5 .* (v[:, 1:end-1, :] .+ v[:, 2:end, :])))
-        write(io, Float64.(Array(interior(model.tracers.T))))
-        write(io, Float64.(Array(interior(model.tracers.S))))
+    gather(f) = distributed ? reconstruct_global_field(f) : f
+    u, v = gather(model.velocities.u), gather(model.velocities.v)
+    T, S = gather(model.tracers.T), gather(model.tracers.S)
+    if rank == 0
+        ui, vi = Array(interior(u)), Array(interior(v))
+        open(opts["dump"], "w") do io
+            write(io, Float64.(0.5 .* (ui[1:end-1, :, :] .+ ui[2:end, :, :])))
+            write(io, Float64.(0.5 .* (vi[:, 1:end-1, :] .+ vi[:, 2:end, :])))
+            write(io, Float64.(Array(interior(T))))
+            write(io, Float64.(Array(interior(S))))
+        end
     end
 end
-@printf("RESULT model=oceananigans arch=%s threads=%d float=%s nx=%d ny=%d nz=%d dt=%g substeps=%d warmup=%d steps=%d warmup_s=%.3f time_s=%.4f s_per_step=%.6e ns_per_cell_step=%.3f ke=%.10e umax=%.6e etamax=%.6e\n",
-        opts["arch"], Threads.nthreads(), FT, Nx, Ny, Nz, Δt, substeps, nwarm, nsteps, twarm,
-        elapsed, elapsed / nsteps, 1e9 * elapsed / (nsteps * ncell), d.ke, d.umax, d.etamax)
+rank == 0 && @printf("RESULT model=oceananigans arch=%s ranks=%d threads=%d float=%s nx=%d ny=%d nz=%d dt=%g substeps=%d warmup=%d steps=%d warmup_s=%.3f time_s=%.4f s_per_step=%.6e ns_per_cell_step=%.3f ke=%.10e umax=%.6e etamax=%.6e\n",
+                     opts["arch"], nranks, Threads.nthreads(), FT, Nx, Ny, Nz, Δt, substeps,
+                     nwarm, nsteps, twarm, elapsed, elapsed / nsteps,
+                     1e9 * elapsed / (nsteps * ncell), d.ke, d.umax, d.etamax)

@@ -9,9 +9,14 @@ wall time per step and per cell per step, and the volume-mean kinetic energy and
     python3 run_bench.py --remora <build>/Exec/remora_exec --julia ~/.juliaup/bin/julia \
         --sizes 128x256x32 256x512x32 --configs cpu:1 cpu:4 --work <dir>
 
-Configurations: cpu:N runs REMORA on N MPI ranks (one thread each) and Oceananigans on N
-Julia threads; gpu runs the --remora-gpu binary (built without MPI) and Oceananigans on
-the GPU, both on one device.
+Configurations, the same for both models:
+
+- cpu:RxT: R MPI ranks with T threads each (OpenMP in REMORA, which then needs a build
+  with OpenMP; Julia threads in Oceananigans). cpu:N is cpu:Nx1.
+- gpu:N: N MPI ranks with one GPU each. gpu is gpu:1.
+
+The domain is split among the ranks along y: REMORA into at least R boxes, Oceananigans
+into R slabs (Partition(1, R)), so NY must be a multiple of R.
 """
 import argparse
 import math
@@ -41,6 +46,30 @@ def parse_size(s):
     if nx % 8 or ny % 8:
         sys.exit(f"{s}: NX and NY must be multiples of amr.blocking_factor = 8")
     return nx, ny, nz
+
+
+def parse_config(cfg):
+    """cpu:RxT, cpu:N, gpu:N or gpu -> (kind, ranks, threads)."""
+    kind, _, spec = cfg.partition(":")
+    if kind not in ("cpu", "gpu"):
+        sys.exit(f"{cfg}: configurations are cpu:RxT, cpu:N, gpu:N or gpu")
+    if kind == "gpu":
+        return kind, int(spec or 1), 1
+    ranks, _, threads = spec.partition("x")
+    return kind, int(ranks or 1), int(threads or 1)
+
+
+_mpiexec = None
+
+
+def julia_mpiexec(a):
+    """The mpiexec of the MPI library MPI.jl uses, for multi-rank Julia runs."""
+    global _mpiexec
+    if _mpiexec is None:
+        _mpiexec = subprocess.run(
+            [a.julia, f"--project={HERE}", "-e", "using MPI; print(MPI.mpiexec().exec[1])"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    return _mpiexec
 
 
 def split_boxes(nx, ny, nranks):
@@ -100,7 +129,7 @@ def run(cmd, env, log):
 
 def run_remora(a, cfg, size, dt, rundir):
     nx, ny, nz = size
-    nranks = int(cfg.split(":")[1]) if cfg.startswith("cpu") else 1
+    kind, nranks, nthreads = parse_config(cfg)
     mgx, mgy = split_boxes(nx, ny, nranks)
     nstep = a.warmup + a.steps
     with open(os.path.join(HERE, "inputs_doublegyre.in")) as f:
@@ -114,11 +143,12 @@ def run_remora(a, cfg, size, dt, rundir):
     inputs = os.path.join(rundir, "inputs")
     with open(inputs, "w") as f:
         f.write(text)
-    env = dict(os.environ, OMP_NUM_THREADS="1")
-    if cfg == "gpu":
-        cmd = a.gpu_launcher.split() + [os.path.abspath(a.remora_gpu), "inputs"]
+    env = dict(os.environ, OMP_NUM_THREADS=str(nthreads))
+    if kind == "gpu":
+        cmd = (a.gpu_launcher.format(n=nranks, t=nthreads, c=nthreads * a.smt).split()
+               + [os.path.abspath(a.remora_gpu), "inputs"])
     else:
-        cmd = (a.launcher.format(n=nranks).split()
+        cmd = (a.launcher.format(n=nranks, t=nthreads, c=nthreads * a.smt).split()
                + [os.path.abspath(a.remora), "inputs"])
     cwd = os.getcwd()
     os.chdir(rundir)
@@ -127,6 +157,9 @@ def run_remora(a, cfg, size, dt, rundir):
     finally:
         os.chdir(cwd)
     if out is None:
+        return None
+    if nthreads > 1 and "OMP initialized with" not in out:
+        print(f"  {a.remora} has no OpenMP, so it ran {cfg} on one thread per rank")
         return None
     times = [float(t) for t in re.findall(r"Timestep time = (\S+) seconds", out)]
     if len(times) != nstep:
@@ -151,12 +184,21 @@ def run_remora(a, cfg, size, dt, rundir):
 
 def run_oceananigans(a, cfg, size, dt, rundir):
     nx, ny, nz = size
-    threads = int(cfg.split(":")[1]) if cfg.startswith("cpu") else 1
-    arch = "GPU" if cfg == "gpu" else "CPU"
+    kind, nranks, nthreads = parse_config(cfg)
+    if ny % nranks:
+        print(f"  NY = {ny} is not a multiple of {nranks} ranks")
+        return None
     os.makedirs(rundir, exist_ok=True)
-    cmd = a.julia_launcher.format(n=threads).split() + [
-           a.julia, f"--project={HERE}", "-t", str(threads),
-           os.path.join(HERE, "double_gyre.jl"), "--arch", arch,
+    if a.julia_launcher:
+        launcher = a.julia_launcher.format(n=nranks, t=nthreads, c=nthreads * a.smt).split()
+    elif nranks > 1:
+        launcher = [julia_mpiexec(a), "-n", str(nranks)]
+    else:
+        launcher = []
+    cmd = launcher + [
+           a.julia, f"--project={HERE}", "-t", str(nthreads),
+           os.path.join(HERE, "double_gyre.jl"), "--arch", kind.upper(),
+           "--partition", "1", str(nranks),
            "--size", str(nx), str(ny), str(nz), "--dt", str(dt),
            "--ndtfast", str(a.ndtfast), "--warmup", str(a.warmup), "--steps", str(a.steps)]
     if a.substeps:
@@ -200,14 +242,19 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--remora", help="REMORA executable (MPI, CPU)")
-    p.add_argument("--remora-gpu", help="REMORA executable built with CUDA, without MPI")
+    p.add_argument("--remora-gpu", help="REMORA executable built with CUDA")
     p.add_argument("--julia", default=os.path.expanduser("~/.juliaup/bin/julia"))
-    p.add_argument("--launcher", default="mpirun -np {n}",
-                   help="MPI launch command for CPU runs of REMORA; {n} is the rank count")
+    p.add_argument("--launcher", default="mpirun -np {n} --bind-to none",
+                   help="launch command for CPU runs of REMORA; {n} is the rank count, "
+                        "{t} the threads per rank and {c} the logical CPUs per rank")
+    p.add_argument("--smt", type=int, default=1,
+                   help="logical CPUs per core, for {c} (2 on Perlmutter)")
     p.add_argument("--gpu-launcher", default="",
-                   help="launch command for the GPU run of REMORA (one rank)")
+                   help="launch command for GPU runs of REMORA (default: none, for a build "
+                        "without MPI on one GPU), e.g. srun -n {n} --gpus-per-task=1")
     p.add_argument("--julia-launcher", default="",
-                   help="launch command for Oceananigans, e.g. srun -n 1 -c 8")
+                   help="launch command for Oceananigans (default: none on one rank, "
+                        "MPI.jl's mpiexec on more), e.g. srun -n {n} -c {t}")
     p.add_argument("--sizes", nargs="+", default=["64x128x32", "128x256x32", "256x512x32"])
     p.add_argument("--configs", nargs="+", default=["cpu:1", "cpu:4"])
     p.add_argument("--models", nargs="+", default=["remora", "oceananigans"])
