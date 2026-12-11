@@ -29,7 +29,8 @@ NCTimeSeriesBoundary::NCTimeSeriesBoundary (int a_lev, const amrex::Vector<amrex
                                             const amrex::IntVect a_index_type,
                                             const amrex::GpuArray<bool, AMREX_SPACEDIM*2>& a_var_need_data,
                                             bool a_is2d, int a_rx, int a_ry, double a_time_ref,
-                                            int a_verbose)
+                                            int a_verbose,
+                                            const std::unique_ptr<amrex::MultiFab>* a_mskr)
 {
     time_ref = a_time_ref;
     m_lev = a_lev;
@@ -46,6 +47,7 @@ NCTimeSeriesBoundary::NCTimeSeriesBoundary (int a_lev, const amrex::Vector<amrex
     m_rx = a_rx;
     m_ry = a_ry;
     m_verbose = a_verbose;
+    m_mskr = a_mskr;
 }
 
 void NCTimeSeriesBoundary::Initialize()
@@ -566,6 +568,16 @@ NCTimeSeriesBoundary::read_in_at_time (std::array<amrex::FArrayBox, AMREX_SPACED
     int itime_offset = file_itime_offset[itime];
     ReadNetCDFFile(nc_bdry_file, names, arrays, true, itime_offset); // does work on proc 0 only
 
+    // The values each variable marks as missing, read where the data were and sent to all
+    amrex::Vector<NCMissingMarkers> markers(names.size());
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+        auto ncf = ncutils::NCFile::open_local(nc_bdry_file);
+        for (int iv = 0; iv < names.size(); iv++) {
+            markers[iv] = NCMissingMarkers(ncf.var(names[iv]));
+        }
+        ncf.close();
+    }
+
     if (amrex::ParallelDescriptor::IOProcessor()) {
         for (int iv = 0; iv < names.size(); iv++) {
             const amrex::Orientation ori = m_sides[iv];
@@ -597,7 +609,89 @@ NCTimeSeriesBoundary::read_in_at_time (std::array<amrex::FArrayBox, AMREX_SPACED
     for (const auto& ori : m_sides) {
         amrex::ParallelDescriptor::Bcast(fabs[ori].dataPtr(), fabs[ori].box().numPts(), ioproc);
     }
+    amrex::ParallelDescriptor::Bcast(reinterpret_cast<char*>(markers.data()),
+                                     markers.size() * sizeof(NCMissingMarkers), ioproc);
 
+    // A missing value becomes zero; one over water stops the run. The land count is printed
+    // for the first record that has one only, since it is usually the same in every record.
+    m_reported_missing.resize(names.size(), 0);
+    for (int iv = 0; iv < names.size(); iv++) {
+        const NCMissingCount missing = zero_missing(fabs[m_sides[iv]], m_sides[iv], markers[iv]);
+        if (report_missing_values(missing, names[iv], nc_bdry_file, !m_reported_missing[iv]) > 0) {
+            m_reported_missing[iv] = 1;
+        }
+    }
+}
+
+/**
+ * Each rank holds the whole strip and zeroes every missing value in it, but counts only the
+ * points next to its own boxes of the level-0 mask, so that each point is counted once. The
+ * points at the ends of a strip, beyond the domain along it, are zeroed without being counted.
+ * Without a mask, every missing point is counted as over water, on the I/O rank.
+ *
+ * @param[inout] fab      level-0 strip of side ori
+ * @param[in   ] ori      the side the strip lies on
+ * @param[in   ] markers  values the file marks as missing
+ */
+NCMissingCount
+NCTimeSeriesBoundary::zero_missing (amrex::FArrayBox& fab, amrex::Orientation ori,
+                                    const NCMissingMarkers& markers) const
+{
+    const amrex::MultiFab* mskr = (m_mskr != nullptr) ? m_mskr->get() : nullptr;
+    const amrex::Box strip = fab.box();
+    const int sx = strip.ixType().nodeCentered(0) ? 1 : 0;
+    const int sy = strip.ixType().nodeCentered(1) ? 1 : 0;
+    amrex::Array4<amrex::Real> const& dat = fab.array();
+    const NCMissingMarkers m = markers;
+
+    // Count the missing points of bx, over water where the mask says so, or all of them
+    // as water without a mask
+    NCMissingCount count;
+    auto count_box = [&] (const amrex::Box& bx, amrex::Array4<const amrex::Real> const& mask,
+                          bool has_mask)
+    {
+        amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum> reduce_op;
+        amrex::ReduceData<amrex::Long, amrex::Long> reduce_data(reduce_op);
+        using ReduceTuple = typename decltype(reduce_data)::Type;
+        reduce_op.eval(bx, reduce_data,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k) -> ReduceTuple
+        {
+            if (!m.is_missing(dat(i,j,k))) { return {0, 0}; }
+            const bool water = !has_mask || nc_water_point(mask, i, j, sx, sy);
+            return {water ? 0 : 1, water ? 1 : 0};
+        });
+        const ReduceTuple r = reduce_data.value(reduce_op);
+        count.land  += amrex::get<0>(r);
+        count.water += amrex::get<1>(r);
+    };
+
+    if (mskr == nullptr) {
+        if (amrex::ParallelDescriptor::IOProcessor()) {
+            count_box(strip, amrex::Array4<const amrex::Real>(), false);
+        }
+    } else {
+        for (amrex::MFIter mfi(*mskr, false); mfi.isValid(); ++mfi) {
+            // The box's points, at the strip's index type, and one more across the boundary
+            // where the strip lies beyond the box's last point: outside a low side only for a
+            // strip cell-centered across it, outside a high side always.
+            amrex::Box cells = mfi.validbox();
+            cells.setRange(2, strip.smallEnd(2), strip.length(2));
+            if (ori.isHigh()) {
+                cells.growHi(ori.coordDir(), 1);
+            } else if (strip.ixType().cellCentered(ori.coordDir())) {
+                cells.growLo(ori.coordDir(), 1);
+            }
+            const amrex::Box bx = amrex::Box(cells.smallEnd(), cells.bigEnd(), strip.ixType()) & strip;
+            if (bx.ok()) { count_box(bx, mskr->const_array(mfi), true); }
+        }
+    }
+
+    amrex::ParallelFor(strip, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+    {
+        if (m.is_missing(dat(i,j,k))) { dat(i,j,k) = amrex::Real(0.0); }
+    });
+    amrex::Gpu::streamSynchronize();
+    return count;
 }
 
 /**

@@ -120,12 +120,15 @@ std::string regrid_refusal (const LatLonRegridOptions* options,
  * @param[in   ] a_is2d               Whether the variable we're working with is 2D
  * @param[in   ] a_save_interpolated  Whether the interpolated value should be saved internally
  * @param[in   ] a_time_ref           remora.time_ref, the reference date of the model clock
+ * @param[in   ] a_mskr               the level-0 rho-point mask (REMORA::vec_mskr[0]), which
+ *                                    says where a missing value in the file is over water
  */
 NCTimeSeries::NCTimeSeries (const amrex::Vector<std::string>& a_file_names, const std::string a_field_name,
                             const std::string a_time_name,
                             const amrex::Box& a_domain,
                             amrex::MultiFab* a_mf_var, bool a_is2d, bool a_save_interpolated,
                             double a_time_ref,
+                            const std::unique_ptr<amrex::MultiFab>* a_mskr,
                             const LatLonRegridOptions* a_regrid_options,
                             const amrex::MultiFab* a_target_lon,
                             const amrex::MultiFab* a_target_lat) {
@@ -140,6 +143,7 @@ NCTimeSeries::NCTimeSeries (const amrex::Vector<std::string>& a_file_names, cons
     is2d = a_is2d;
     save_interpolated = a_save_interpolated;
     time_ref = a_time_ref;
+    mskr = a_mskr;
 }
 
 NCTimeSeries::SourceGridKind
@@ -765,6 +769,10 @@ void NCTimeSeries::read_in_at_time (amrex::MultiFab* mf, int itime) {
                                                                amrex::IntVect(1,1,0),
                                                                open_file.get(), false);
 
+    // A missing value becomes zero; one over water stops the run. The land count is printed
+    // for the first record that has one only, since it is usually the same in every record.
+    const amrex::MultiFab mask = nc_mask_on_layout(*mf, mskr ? mskr->get() : nullptr);
+    NCMissingCount missing;
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -774,8 +782,17 @@ void NCTimeSeries::read_in_at_time (amrex::MultiFab* mf, int itime) {
     {
         // Copy on intersection from the pieces read for this rank, which cover
         // every FAB of mf it owns.
-        NC_fab.copy_to((*mf)[mfi]);
+        const NCMissingCount fab_missing =
+            NC_fab.copy_to_zeroing_missing((*mf)[mfi], amrex::enclosedCells(mfi.validbox()),
+                                           mask[mfi]);
+#ifdef _OPENMP
+#pragma omp critical (remora_nc_series_missing)
+#endif
+        missing += fab_missing;
     } // mf
     } // omp
+    if (report_missing_values(missing, field_name, file_name, !reported_missing) > 0) {
+        reported_missing = true;
+    }
 }
 #endif // REMORA_USE_NETCDF

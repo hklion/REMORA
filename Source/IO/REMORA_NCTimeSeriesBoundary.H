@@ -10,6 +10,7 @@
 #include <AMReX_Orientation.H>
 
 #include <REMORA.H>
+#include "REMORA_NCFile.H"
 
 /** \brief A class to hold and interpolate time series data read from a NetCDF file
  *
@@ -27,7 +28,8 @@ class NCTimeSeriesBoundary
                               const std::string a_time_name,
                               const amrex::IntVect a_index_type,
                               const amrex::GpuArray<bool, AMREX_SPACEDIM*2>& a_var_need_data,
-                              bool a_is2d, int rx, int ry, double a_time_ref, int a_verbose);
+                              bool a_is2d, int rx, int ry, double a_time_ref, int a_verbose,
+                              const std::unique_ptr<amrex::MultiFab>* a_mskr);
 
         /** \brief Read in time array from file and allocate data arrays */
         void Initialize ();
@@ -59,6 +61,11 @@ class NCTimeSeriesBoundary
         /** \brief spatially interpolate the level-0 strip of side ori (read in) to this level's */
         void interp_fab (const amrex::FArrayBox& dat_crse, amrex::FArrayBox& dat_fine,
                          amrex::Orientation ori);
+
+        /** \brief Set the missing values (NCMissingMarkers) in a level-0 strip to zero, and
+         *         count those next to this rank's boxes of the level-0 mask */
+        NCMissingCount zero_missing (amrex::FArrayBox& fab, amrex::Orientation ori,
+                                     const NCMissingMarkers& markers) const;
 
     private:
         amrex::Vector<double> tide_periods;
@@ -131,6 +138,13 @@ class NCTimeSeriesBoundary
 
         /// REMORA's verbosity: at 1 or more, print a line for each record read
         int m_verbose = 0;
+
+        /** The level-0 rho-point mask, held by REMORA; read when a record is, since the
+         *  level may have been remade since the series was built */
+        const std::unique_ptr<amrex::MultiFab>* m_mskr = nullptr;
+        /// Per side in m_sides, whether the number of land points holding missing values
+        /// has been printed
+        amrex::Vector<int> m_reported_missing;
 
         /// Array over boundaries indicating whether we need physical data for this variable
         amrex::GpuArray<bool, AMREX_SPACEDIM*2> var_need_data;

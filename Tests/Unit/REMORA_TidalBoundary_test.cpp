@@ -33,7 +33,7 @@ int main (int argc, char* argv[])
             for (int q = 0; q < 3; ++q) {
                 for (bool enabled : {false, true}) {
                     NCTimeSeriesBoundary series(lev, geom, {directory + "/subtidal.nc"},
-                        fields[q], "ocean_time", index_types[q], all_sides, true, rx, ry, 20000101.0, 0);
+                        fields[q], "ocean_time", index_types[q], all_sides, true, rx, ry, 20000101.0, 0, nullptr);
                     series.Initialize();
                     GpuArray<bool, 6> tidal_sides = all_sides;
                     if (q == 1) { tidal_sides[1] = tidal_sides[4] = false; }
