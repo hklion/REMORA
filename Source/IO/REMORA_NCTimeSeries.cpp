@@ -405,6 +405,9 @@ void NCTimeSeries::Initialize() {
     mf_before = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_after = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_interp_lev0 = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
+    mf_before->setVal(0.0);
+    mf_after->setVal(0.0);
+    mf_interp_lev0->setVal(0.0);
 
     // dummy initialization
     i_time_before = -100;
