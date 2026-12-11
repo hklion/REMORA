@@ -569,8 +569,8 @@ Notes
       ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
       average-down and aborts if they differ by more than ``remora.check_cf_tol`` (relative,
       the tolerance ``remora.check_cf_metrics`` also uses). It needs an odd ratio and
-      ``remora.cf_avgdown_stencil``, and reports a difference wherever land lies under part
-      of a stencil, where the average is not yet ROMS's mean over the wet faces.
+      ``remora.cf_avgdown_stencil``. Where land lies under part of the stencil, the average
+      is over its wet fine faces, as in ROMS, and the check covers that too.
 
    -  **remora.cf_avgdown_volume_weighted** (default 0) averages the fine tracers onto the
       coarse level weighted by cell volume, ``Hz/(pm*pn)``, as well as by the mask. The

@@ -3313,13 +3313,16 @@ REMORA::check_cf_metrics (int crse_lev)
 }
 
 /**
- * Recompute the fine-to-coarse velocity average as ROMS's fine2coarse3d does, and compare it
- * with what AverageDownTo wrote: for each coarse face between two covered cells, the masked
- * mean of the fine faces within (ratio-1)/2 of the fine face at its centre, in both
- * horizontal directions, times the coarse mask. AverageDownTo forms the same mean in two
- * passes (smooth_faces_along, then the faces that tile the coarse face), so on a patch with
- * no land under it the two agree to roundoff. ROMS refines only by odd ratios, where the
- * stencil tiles the coarse cell; this check is defined only for those.
+ * Recompute the fine-to-coarse velocity average as ROMS's fine2coarse2d and fine2coarse3d do,
+ * and compare it with what AverageDownTo wrote: for each coarse face between two covered
+ * cells, the sum over the wet fine faces within (ratio-1)/2 of the fine face at its centre,
+ * in both horizontal directions, divided by their number, times the coarse mask; zero where
+ * none is wet. AverageDownTo forms the same mean in two passes (smooth_faces_along, then the
+ * faces that tile the coarse face, weighted by their wet counts), so the two agree to roundoff
+ * with or without land under the patch. Covers the 3D velocities and, when they are averaged
+ * down (remora.do_substep with remora.cf_avgdown_bar), components 0 and 1 of ubar and vbar.
+ * ROMS refines only by odd ratios, where the stencil tiles the coarse cell; this check is
+ * defined only for those, and only with remora.cf_avgdown_stencil.
  *
  * @param[in   ] crse_lev  coarse side of the interface
  */
@@ -3338,26 +3341,37 @@ REMORA::check_cf_avgdown (int crse_lev)
     MultiFab covered;
     build_covered_mask(crse_lev, covered);
 
+    // fine field, coarse field, face direction, components compared
+    struct Pair { const MultiFab* fine; const MultiFab* crse; int dir; int ncomp; };
+    Vector<Pair> pairs{{xvel_new[flev], xvel_new[crse_lev], 0, 1},
+                       {yvel_new[flev], yvel_new[crse_lev], 1, 1}};
+    if (do_substep && cf_avgdown_bar) {
+        pairs.push_back({vec_ubar[flev].get(), vec_ubar[crse_lev].get(), 0, 2});
+        pairs.push_back({vec_vbar[flev].get(), vec_vbar[crse_lev].get(), 1, 2});
+    }
+
     Real worst = zero, scale = zero;
-    for (int dir = 0; dir < 2; ++dir) {
-        const MultiFab& fsrc = (dir == 0) ? *xvel_new[flev] : *yvel_new[flev];
+    for (const auto& pr : pairs) {
+        const int dir = pr.dir;
+        const int ncomp = pr.ncomp;
+        const MultiFab& fsrc = *pr.fine;
         const MultiFab& fmsk = (dir == 0) ? *vec_msku[flev] : *vec_mskv[flev];
         const MultiFab& cmsk = (dir == 0) ? *vec_msku_crse_on_fine[crse_lev]
                                           : *vec_mskv_crse_on_fine[crse_lev];
-        const MultiFab& crse = (dir == 0) ? *xvel_new[crse_lev] : *yvel_new[crse_lev];
         AMREX_ALWAYS_ASSERT(fsrc.nGrow(0) >= hx && fsrc.nGrow(1) >= hy &&
                             fmsk.nGrow(0) >= hx && fmsk.nGrow(1) >= hy);
 
         // The stencil reaches into neighbouring fine boxes.
-        MultiFab fine(fsrc.boxArray(), fsrc.DistributionMap(), 1, fsrc.nGrowVect());
-        MultiFab::Copy(fine, fsrc, 0, 0, 1, fsrc.nGrowVect());
+        MultiFab fine(fsrc.boxArray(), fsrc.DistributionMap(), ncomp, fsrc.nGrowVect());
+        MultiFab::Copy(fine, fsrc, 0, 0, ncomp, fsrc.nGrowVect());
         fine.FillBoundary(geom[flev].periodicity());
 
         // The coarse values and the covered mask on the coarsened fine layout
         const BoxArray cba = amrex::coarsen(fsrc.boxArray(), ratio);
         const DistributionMapping& dm = fsrc.DistributionMap();
-        MultiFab got(cba, dm, 1, 0);
-        got.ParallelCopy(crse, 0, 0, 1, IntVect(0), IntVect(0), geom[crse_lev].periodicity());
+        MultiFab got(cba, dm, ncomp, 0);
+        got.ParallelCopy(*pr.crse, 0, 0, ncomp, IntVect(0), IntVect(0),
+                         geom[crse_lev].periodicity());
         MultiFab cov(amrex::convert(cba, IntVect(0)), dm, 1, 1);
         cov.setVal(zero);
         cov.ParallelCopy(covered, 0, 0, 1, IntVect(1), IntVect(1), geom[crse_lev].periodicity());
@@ -3366,6 +3380,7 @@ REMORA::check_cf_avgdown (int crse_lev)
         const int dj = (dir == 1) ? 1 : 0;
         const int rx = ratio[0], ry = ratio[1];
         for (MFIter mfi(got, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        for (int n = 0; n < ncomp; ++n) {
             Array4<Real const> const& g  = got.const_array(mfi);
             Array4<Real const> const& c  = cov.const_array(mfi);
             Array4<Real const> const& f  = fine.const_array(mfi);
@@ -3385,16 +3400,16 @@ REMORA::check_cf_avgdown (int crse_lev)
                 Real sum = Real(0.0), cnt = Real(0.0);
                 for (int b = -hy; b <= hy; ++b) {
                 for (int a = -hx; a <= hx; ++a) {
-                    sum += f(fi+a,fj+b,k) * fm(fi+a,fj+b,0);
+                    sum += f(fi+a,fj+b,k,n) * fm(fi+a,fj+b,0);
                     cnt += amrex::min(Real(1.0), fm(fi+a,fj+b,0));
                 }}
                 const Real ref = ((cnt > Real(0.0)) ? sum / cnt : Real(0.0)) * cm(i,j,0);
-                return {amrex::Math::abs(g(i,j,k) - ref), amrex::Math::abs(ref)};
+                return {amrex::Math::abs(g(i,j,k,n) - ref), amrex::Math::abs(ref)};
             });
             auto const& hv = reduce_data.value(reduce_op);
             worst = amrex::max(worst, amrex::get<0>(hv));
             scale = amrex::max(scale, amrex::get<1>(hv));
-        }
+        }}
     }
     ParallelDescriptor::ReduceRealMax(worst);
     ParallelDescriptor::ReduceRealMax(scale);
@@ -3520,20 +3535,25 @@ REMORA::update_avgdown_masks (int crse_lev)
  */
 
 namespace {
-/** \brief Replace each face by the mean of itself and its half neighbours on either side
- *         along dir.
+/** \brief Replace each face by the mean of the wet faces among itself and its half
+ *         neighbours on either side along dir, and give it a weight: their number over
+ *         2*half+1.
  *
  * ROMS's fine2coarse2d averages the donor over a (Rscale-1)/2 half-width stencil in both
  * horizontal directions, so a coarse face takes the mean of Rscale x Rscale fine faces at odd
  * ratios (nine at ratio 3, 25 at ratio 5); AMReX's average_down_faces takes only the Rscale,
  * all tangential, that tile it. Smoothing along the face normal over the same half-width
- * first supplies the missing direction and reproduces ROMS exactly. Masked as ROMS does it:
- * sum over wet points, divide by the wet count.
+ * first supplies the missing direction. Masked as ROMS does it, the stencil mean is the sum
+ * over its wet faces divided by their number. A mean of the row means is that only if every
+ * row has as many wet faces, so the tangential average weights each row mean by the row's
+ * wet count, which wgt carries. Scaling the count by 1/(2*half+1) makes the weight exactly 1
+ * where the whole row is wet, so a stencil with no land takes the same unweighted mean,
+ * bit for bit, as without it. A row with no wet face keeps its value and gets weight 0.
  *
  * Deliberately not conservative -- the stencil mean does not preserve the transport through
  * the interface, where average_down_faces alone does. ROMS accepts that trade.
  */
-void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst,
+void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst, amrex::MultiFab& wgt,
                          const amrex::MultiFab& msk, int dir, int ncomp, int half)
 {
     AMREX_ALWAYS_ASSERT(src.nGrow(dir) >= half && msk.nGrow(dir) >= half);
@@ -3545,8 +3565,18 @@ void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst,
     for (amrex::MFIter mfi(dst, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box& bx = mfi.tilebox();
         const auto& a = dst.array(mfi);
+        const auto& wt = wgt.array(mfi);
         const auto& o = src.const_array(mfi);
         const auto& m = msk.const_array(mfi);
+        const amrex::Real width = amrex::Real(2*half + 1);
+        amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+        {
+            amrex::Real cnt = amrex::Real(0.0);
+            for (int t = -half; t <= half; ++t) {
+                cnt += amrex::min(amrex::Real(1.0), m(i + t*di, j + t*dj, 0));
+            }
+            wt(i,j,k) = cnt / width;
+        });
         amrex::ParallelFor(bx, ncomp,
         [=] AMREX_GPU_DEVICE (int i, int j, int k, int n)
         {
@@ -3575,6 +3605,8 @@ void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst,
  *
  * @param[in   ] fine      fine field
  * @param[out  ] sm        defined here: the smoothed faces
+ * @param[out  ] wgt       defined here: the weight of each smoothed face for the tangential
+ *                         average (smooth_faces_along)
  * @param[in   ] msk       fine mask on fine's layout
  * @param[in   ] dir       face normal direction
  * @param[in   ] ncomp     components to smooth
@@ -3582,20 +3614,22 @@ void smooth_faces_along (const amrex::MultiFab& src, amrex::MultiFab& dst,
  * @param[in   ] exchanged whether fine's ghost faces already hold their neighbours' values
  * @param[in   ] ratio     refinement ratio along dir, which sets the half-width
  */
-void smoothed_faces (const amrex::MultiFab& fine, amrex::MultiFab& sm, const amrex::MultiFab& msk,
-                     int dir, int ncomp, const amrex::Geometry& geom, bool exchanged, int ratio)
+void smoothed_faces (const amrex::MultiFab& fine, amrex::MultiFab& sm, amrex::MultiFab& wgt,
+                     const amrex::MultiFab& msk, int dir, int ncomp, const amrex::Geometry& geom,
+                     bool exchanged, int ratio)
 {
     // ROMS's half-width, for the odd ratios ROMS supports. At ratio 2 it would be 0, leaving
     // the normal direction unsmoothed, so there it is one face either side, as at ratio 3.
     const int half = amrex::max(1, (ratio - 1) / 2);
     sm.define(fine.boxArray(), fine.DistributionMap(), ncomp, 0);
+    wgt.define(fine.boxArray(), fine.DistributionMap(), 1, 0);
     if (exchanged) {
-        smooth_faces_along(fine, sm, msk, dir, ncomp, half);
+        smooth_faces_along(fine, sm, wgt, msk, dir, ncomp, half);
     } else {
         amrex::MultiFab tmp(fine.boxArray(), fine.DistributionMap(), ncomp, fine.nGrowVect());
         amrex::MultiFab::Copy(tmp, fine, 0, 0, ncomp, fine.nGrowVect());
         tmp.FillBoundary(geom.periodicity());
-        smooth_faces_along(tmp, sm, msk, dir, ncomp, half);
+        smooth_faces_along(tmp, sm, wgt, msk, dir, ncomp, half);
     }
 }
 } // namespace
@@ -3646,22 +3680,26 @@ REMORA::AverageDownTo (int crse_lev)
     // velocities refilled with their boundary conditions
     const bool bar_exchanged = (flev == finest_level);
     const bool vel_exchanged = bar_exchanged && !cf_fill_vel_after;
-    MultiFab xv_sm, yv_sm;
+    // Without the stencil the fine mask weights the faces that tile the coarse one; with it,
+    // the smoothing's weights do (smooth_faces_along).
+    MultiFab xv_sm, yv_sm, xv_w, yv_w;
     const MultiFab* xv_f = xvel_new[flev];
     const MultiFab* yv_f = yvel_new[flev];
+    const MultiFab* xv_m = vec_msku[flev].get();
+    const MultiFab* yv_m = vec_mskv[flev].get();
     if (cf_avgdown_stencil) {
-        smoothed_faces(*xvel_new[flev], xv_sm, *vec_msku[flev], 0, 1, geom[flev], vel_exchanged,
-                       refRatio(crse_lev)[0]);
+        smoothed_faces(*xvel_new[flev], xv_sm, xv_w, *vec_msku[flev], 0, 1, geom[flev],
+                       vel_exchanged, refRatio(crse_lev)[0]);
         xv_f = &xv_sm;
-        smoothed_faces(*yvel_new[flev], yv_sm, *vec_mskv[flev], 1, 1, geom[flev], vel_exchanged,
-                       refRatio(crse_lev)[1]);
+        xv_m = &xv_w;
+        smoothed_faces(*yvel_new[flev], yv_sm, yv_w, *vec_mskv[flev], 1, 1, geom[flev],
+                       vel_exchanged, refRatio(crse_lev)[1]);
         yv_f = &yv_sm;
+        yv_m = &yv_w;
     }
 
-    average_down_masked(crse_lev, *xv_f, *xvel_new[crse_lev],
-                        *vec_msku[flev], cmsku, 1, 0);
-    average_down_masked(crse_lev, *yv_f, *yvel_new[crse_lev],
-                        *vec_mskv[flev], cmskv, 1, 1);
+    average_down_masked(crse_lev, *xv_f, *xvel_new[crse_lev], *xv_m, cmsku, 1, 0);
+    average_down_masked(crse_lev, *yv_f, *yvel_new[crse_lev], *yv_m, cmskv, 1, 1);
 
     if (keep_perimeter) {
         restore_perimeter_faces(u_save, *xvel_new[crse_lev], covered, 0, 1);
@@ -3671,7 +3709,6 @@ REMORA::AverageDownTo (int crse_lev)
                         *vec_mskr[flev], cmskr, 1, 2);
 
     if (check_cf_metrics_flag) { check_cf_metrics(crse_lev); }
-    if (check_cf_avgdown_flag) { check_cf_avgdown(crse_lev); }
 
     // Hand the child's 2D momentum back, as ROMS's fine2coarse does. The parent's next
     // advance_2d reads ubar(krhs) to form DUon, so dropping this moves Dogbone's x-velocity
@@ -3690,26 +3727,26 @@ REMORA::AverageDownTo (int crse_lev)
             MultiFab::Copy(vb_save, *vec_vbar[crse_lev], 0, 0, 2, 0);
         }
 
-        MultiFab ub_sm, vb_sm;
-        const MultiFab* ub_src = vec_ubar[crse_lev+1].get();
-        const MultiFab* vb_src = vec_vbar[crse_lev+1].get();
+        // With the stencil, masked and weighted as the 3D velocities are, which is what ROMS's
+        // fine2coarse2d does with umask_full and vmask_full. Without it, unmasked.
         if (cf_avgdown_stencil) {
-            smoothed_faces(*vec_ubar[flev], ub_sm, *vec_msku[flev], 0, 2, geom[flev],
+            MultiFab ub_sm, vb_sm, ub_w, vb_w;
+            smoothed_faces(*vec_ubar[flev], ub_sm, ub_w, *vec_msku[flev], 0, 2, geom[flev],
                            bar_exchanged, refRatio(crse_lev)[0]);
-            ub_src = &ub_sm;
-            smoothed_faces(*vec_vbar[flev], vb_sm, *vec_mskv[flev], 1, 2, geom[flev],
+            smoothed_faces(*vec_vbar[flev], vb_sm, vb_w, *vec_mskv[flev], 1, 2, geom[flev],
                            bar_exchanged, refRatio(crse_lev)[1]);
-            vb_src = &vb_sm;
-        }
+            average_down_masked(crse_lev, ub_sm, *vec_ubar[crse_lev], ub_w, cmsku, 2, 0);
+            average_down_masked(crse_lev, vb_sm, *vec_vbar[crse_lev], vb_w, cmskv, 2, 1);
+        } else {
+            for (int icomp = 0; icomp < 2; ++icomp) {
+                MultiFab ubar_f(*vec_ubar[flev], make_alias, icomp, 1);
+                MultiFab ubar_c(*vec_ubar[crse_lev], make_alias, icomp, 1);
+                average_down_faces(ubar_f, ubar_c, refRatio(crse_lev), geom[crse_lev]);
 
-        for (int icomp = 0; icomp < 2; ++icomp) {
-            MultiFab ubar_f(*ub_src, make_alias, icomp, 1);
-            MultiFab ubar_c(*vec_ubar[crse_lev  ], make_alias, icomp, 1);
-            average_down_faces(ubar_f, ubar_c, refRatio(crse_lev), geom[crse_lev]);
-
-            MultiFab vbar_f(*vb_src, make_alias, icomp, 1);
-            MultiFab vbar_c(*vec_vbar[crse_lev  ], make_alias, icomp, 1);
-            average_down_faces(vbar_f, vbar_c, refRatio(crse_lev), geom[crse_lev]);
+                MultiFab vbar_f(*vec_vbar[flev], make_alias, icomp, 1);
+                MultiFab vbar_c(*vec_vbar[crse_lev], make_alias, icomp, 1);
+                average_down_faces(vbar_f, vbar_c, refRatio(crse_lev), geom[crse_lev]);
+            }
         }
 
         if (keep_perimeter) {
@@ -3732,6 +3769,8 @@ REMORA::AverageDownTo (int crse_lev)
         // components from Zt_avg1 next step and stretch_transform reads Zt_avg1 anyway, so
         // averaging it here would write something nothing reads.
     }
+
+    if (check_cf_avgdown_flag) { check_cf_avgdown(crse_lev); }
 
     stretch_transform(crse_lev);
 }

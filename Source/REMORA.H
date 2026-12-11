@@ -2411,8 +2411,9 @@ private:
     int check_cf_metrics_flag = 0;
     /** \brief tolerance for the above, and for check_cf_avgdown_flag */
     amrex::Real check_cf_tol = 1.e-12;
-    /** \brief recompute the fine-to-coarse velocity average as ROMS's fine2coarse does after
-     *         every average-down, and abort past check_cf_tol (relative) if it differs */
+    /** \brief recompute the fine-to-coarse velocity average (u, v, and ubar and vbar where
+     *         they are averaged down) as ROMS's fine2coarse does after every average-down, and
+     *         abort past check_cf_tol (relative) if it differs */
     int check_cf_avgdown_flag = 0;
 
     /** \brief check the nodal z a viewer rebuilds from the plotfile's Nu_nd set against

@@ -898,6 +898,11 @@ add_test_r_selfdiffer(Seamount_ML_uniform_salt_control "remora_exec" "plt00010"
 # side of the coarse face: 7e-16 relative, against a tolerance of 1e-12.
 compose_test_input(Seamount_ML_r5_avgdown Seamount)
 add_test_log(Seamount_ML_r5_avgdown "remora_exec" "CF average-down stencil")
+# The same with land under part of the stencil, where the mean is over the wet fine faces only,
+# and with ubar and vbar checked too: 7e-16 relative, against 4e-3 if the tangential average
+# weights the normal row means by the centre face's mask instead of the rows' wet counts.
+compose_test_input(DogboneAnalytic_MLmask_r5_avgdown DogboneAnalytic_MLmask)
+add_test_log(DogboneAnalytic_MLmask_r5_avgdown "remora_exec" "CF average-down stencil")
 
 # The cached coarse-fine fills, checked against a recomputation on every replay
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every

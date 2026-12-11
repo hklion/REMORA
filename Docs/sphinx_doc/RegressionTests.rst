@@ -421,6 +421,10 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 |                                 |          |                                                         |
 |                                 |          | 5 x 5 fine faces at ratio 5                             |
 +---------------------------------+----------+---------------------------------------------------------+
+| DogboneAnalytic_MLmask_r5\_     | 42 15 16 | the same, ubar and vbar included, with land under part  |
+| avgdown                         |          |                                                         |
+|                                 |          | of the stencil: the mean is over the wet faces only     |
++---------------------------------+----------+---------------------------------------------------------+
 | BoundaryLayer_ML_plot_z         | 39 4 30  | the node positions a viewer rebuilds from the plotfile  |
 |                                 |          |                                                         |
 |                                 |          | reproduce ``z_phys_nd`` on every level                  |
@@ -454,6 +458,11 @@ under ``remora.check_cf_avgdown`` unless the coarse velocity matches it; the sum
 the fine velocity is nonzero, so reaching it is the assertion. Ratio 5 is the smallest at which that
 stencil reaches more than one fine face either side of the coarse face, so it is the one that tells a
 ratio-dependent stencil from a fixed one. It measures 7e-16 relative, against a tolerance of 1e-12.
+``DogboneAnalytic_MLmask_r5_avgdown`` puts a coast under the patch, with its edges inside fine-face rows
+of the stencil in both directions, so stencils of both x- and y-faces are part land. ROMS's mean is then
+over the wet fine faces alone; REMORA's two passes reproduce it by weighting each normal row by its wet
+count, and the check also covers ubar and vbar here. It measures 4e-16 relative, against a tolerance
+of 1e-12.
 
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the
