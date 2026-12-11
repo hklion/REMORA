@@ -29,7 +29,7 @@ class NCTimeSeriesBoundary
                               const amrex::IntVect a_index_type,
                               const amrex::GpuArray<bool, AMREX_SPACEDIM*2>& a_var_need_data,
                               bool a_is2d, int rx, int ry, double a_time_ref, int a_verbose,
-                              const std::unique_ptr<amrex::MultiFab>* a_mskr);
+                              const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* a_mskr);
 
         /** \brief Read in time array from file and allocate data arrays */
         void Initialize ();
@@ -139,9 +139,10 @@ class NCTimeSeriesBoundary
         /// REMORA's verbosity: at 1 or more, print a line for each record read
         int m_verbose = 0;
 
-        /** The level-0 rho-point mask, held by REMORA; read when a record is, since the
-         *  level may have been remade since the series was built */
-        const std::unique_ptr<amrex::MultiFab>* m_mskr = nullptr;
+        /** REMORA::vec_mskr, whose element 0 is the level-0 rho-point mask; read when a
+         *  record is, since the level may have been remade and the vector resized since the
+         *  series was built */
+        const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* m_mskr = nullptr;
         /// Per side in m_sides, whether the number of land points holding missing values
         /// has been printed
         amrex::Vector<int> m_reported_missing;

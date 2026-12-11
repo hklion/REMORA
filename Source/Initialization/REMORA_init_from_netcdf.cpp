@@ -1074,7 +1074,7 @@ REMORA::init_bdry_from_netcdf (int lev)
                                                                 index_types[ivar],
                                                                 phys_bc_need_data[ivar], is_2d[ivar], rx, ry,
                                                                 solverChoice.time_ref, verbose,
-                                                                &vec_mskr[0])));
+                                                                &vec_mskr)));
         boundary_series[lev][ivar]->Initialize();
         if (solverChoice.tide_type == TideType::netcdf &&
             (ivar == bdy_zeta() || ivar == bdy_ubar() || ivar == bdy_vbar())) {

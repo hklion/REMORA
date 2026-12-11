@@ -2290,15 +2290,15 @@ REMORA::init_only (int lev, Real time)
             }
             if (solverChoice.do_m2_clim_nudg) {
                 ubar_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "ubar",
-                            clim_ubar_time_varname, geom[lev].Domain(),vec_ubar[lev].get(),true,true, solverChoice.time_ref, &vec_mskr[0]));
+                            clim_ubar_time_varname, geom[lev].Domain(),vec_ubar[lev].get(),true,true, solverChoice.time_ref, &vec_mskr));
                 vbar_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "vbar",
-                            clim_ubar_time_varname, geom[lev].Domain(),vec_vbar[lev].get(),true,true, solverChoice.time_ref, &vec_mskr[0]));
+                            clim_ubar_time_varname, geom[lev].Domain(),vec_vbar[lev].get(),true,true, solverChoice.time_ref, &vec_mskr));
                 ubar_clim_data_from_file->Initialize();
                 vbar_clim_data_from_file->Initialize();
             }
             if (solverChoice.do_m3_clim_nudg) {
-                u_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "u", clim_u_time_varname, geom[lev].Domain(),xvel_new[lev],false,true, solverChoice.time_ref, &vec_mskr[0]));
-                v_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "v", clim_v_time_varname, geom[lev].Domain(),yvel_new[lev],false,true, solverChoice.time_ref, &vec_mskr[0]));
+                u_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "u", clim_u_time_varname, geom[lev].Domain(),xvel_new[lev],false,true, solverChoice.time_ref, &vec_mskr));
+                v_clim_data_from_file.reset(new NCTimeSeries(nc_clim_his_file, "v", clim_v_time_varname, geom[lev].Domain(),yvel_new[lev],false,true, solverChoice.time_ref, &vec_mskr));
                 u_clim_data_from_file->Initialize();
                 v_clim_data_from_file->Initialize();
             }
@@ -2319,7 +2319,7 @@ REMORA::init_only (int lev, Real time)
                     }
                 }
                 cons_clim_data_from_file[icomp].reset(new NCTimeSeries(nc_clim_his_file, cons_names[icomp],
-                            clim_cons_time_varname[icomp],geom[lev].Domain(),cons_new[lev],false,true, solverChoice.time_ref, &vec_mskr[0]));
+                            clim_cons_time_varname[icomp],geom[lev].Domain(),cons_new[lev],false,true, solverChoice.time_ref, &vec_mskr));
                 cons_clim_data_from_file[icomp]->Initialize();
             }
         }
@@ -2400,7 +2400,7 @@ REMORA::init_only (int lev, Real time)
             smflux_data_from_file = std::make_unique<NCVectorTimeSeries>(
                 nc_frc_file, "sustr", "svstr", frc_time_varname, geom[lev].Domain(),
                 vec_sustr[lev].get(), vec_svstr[lev].get(),
-                vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get(), solverChoice.time_ref, &vec_mskr[0],
+                vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get(), solverChoice.time_ref, &vec_mskr,
                 frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get());
             smflux_data_from_file->Initialize();
             if (smflux_data_from_file->earth_frame() && vec_angler[0] == nullptr) {
@@ -2433,7 +2433,7 @@ REMORA::init_only (int lev, Real time)
             wind_data_from_file = std::make_unique<NCVectorTimeSeries>(
                 nc_frc_file, "Uwind", "Vwind", frc_time_varname, geom[lev].Domain(),
                 vec_uwind[lev].get(), vec_vwind[lev].get(),
-                vec_uwind[lev].get(), vec_vwind[lev].get(), solverChoice.time_ref, &vec_mskr[0],
+                vec_uwind[lev].get(), vec_vwind[lev].get(), solverChoice.time_ref, &vec_mskr,
                 frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get());
             wind_data_from_file->Initialize();
             if (wind_data_from_file->earth_frame() && vec_angler[0] == nullptr) {
@@ -2445,7 +2445,7 @@ REMORA::init_only (int lev, Real time)
             auto& series = u_netcdf ? Uwind_data_from_file : Vwind_data_from_file;
             series.reset(new NCTimeSeries(nc_frc_file, u_netcdf ? "Uwind" : "Vwind", frc_time_varname,
                                           geom[lev].Domain(), (u_netcdf ? vec_uwind : vec_vwind)[lev].get(),
-                                          true, false, solverChoice.time_ref, &vec_mskr[0],
+                                          true, false, solverChoice.time_ref, &vec_mskr,
                                           &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             series->Initialize();
             if (series->regridded() && frc_regrid_options.rotate) {
@@ -2456,43 +2456,43 @@ REMORA::init_only (int lev, Real time)
             }
         }
         if (bulk_flux_type[BulkFlux::Tair] == BulkForcingType::netcdf) {
-            Tair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "Tair", frc_time_varname, geom[lev].Domain(),vec_Tair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            Tair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "Tair", frc_time_varname, geom[lev].Domain(),vec_Tair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             Tair_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::Qair] == BulkForcingType::netcdf) {
-            qair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "qair", frc_time_varname, geom[lev].Domain(),vec_qair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            qair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "qair", frc_time_varname, geom[lev].Domain(),vec_qair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             qair_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::Pair] == BulkForcingType::netcdf) {
-            Pair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "Pair", frc_time_varname, geom[lev].Domain(),vec_Pair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            Pair_data_from_file.reset(new NCTimeSeries(nc_frc_file, "Pair", frc_time_varname, geom[lev].Domain(),vec_Pair[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             Pair_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::SWrad] == BulkForcingType::netcdf) {
-            srflx_data_from_file.reset(new NCTimeSeries(nc_frc_file, "swrad", frc_time_varname, geom[lev].Domain(),vec_srflx[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            srflx_data_from_file.reset(new NCTimeSeries(nc_frc_file, "swrad", frc_time_varname, geom[lev].Domain(),vec_srflx[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             srflx_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::Rain] == BulkForcingType::netcdf) {
-            rain_data_from_file.reset(new NCTimeSeries(nc_frc_file, "rain", frc_time_varname, geom[lev].Domain(),vec_rain[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            rain_data_from_file.reset(new NCTimeSeries(nc_frc_file, "rain", frc_time_varname, geom[lev].Domain(),vec_rain[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             rain_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::Cloud] == BulkForcingType::netcdf) {
-            cloud_data_from_file.reset(new NCTimeSeries(nc_frc_file, "cloud", frc_time_varname, geom[lev].Domain(),vec_cloud[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            cloud_data_from_file.reset(new NCTimeSeries(nc_frc_file, "cloud", frc_time_varname, geom[lev].Domain(),vec_cloud[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             cloud_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::EminusP] == BulkForcingType::netcdf) {
-            EminusP_data_from_file.reset(new NCTimeSeries(nc_frc_file, "EminusP", frc_time_varname, geom[lev].Domain(),vec_EminusP[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+            EminusP_data_from_file.reset(new NCTimeSeries(nc_frc_file, "EminusP", frc_time_varname, geom[lev].Domain(),vec_EminusP[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             EminusP_data_from_file->Initialize();
         }
         if (bulk_flux_type[BulkFlux::LWrad] == BulkForcingType::netcdf) {
             longwave_down_data_from_file.reset(new NCTimeSeries(nc_frc_file, solverChoice.longwave_netcdf_varname, frc_time_varname,
-                                                                geom[lev].Domain(), vec_longwave_down[lev].get(), true, false, solverChoice.time_ref, &vec_mskr[0],
+                                                                geom[lev].Domain(), vec_longwave_down[lev].get(), true, false, solverChoice.time_ref, &vec_mskr,
                                     &frc_regrid_options, vec_lonr[0].get(), vec_latr[0].get()));
             longwave_down_data_from_file->Initialize();
         }
