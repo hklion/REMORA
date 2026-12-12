@@ -19,7 +19,7 @@ PnetCDF builds add two more that assert the structure of the refined grid, read 
 file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`), and three that check NetCDF history
 output (see :ref:`sec:ci-netcdf-output-tests`).
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
-`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add ten more that read its
+`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add eleven more that read its
 IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
 
 The unit tests include ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``,
@@ -716,8 +716,9 @@ These tests read the grid, initial state, boundary data, wind forcing and climat
 NetCDF files in REMORA-data's ``IdealMiniGrid`` directory. They are registered only in PnetCDF
 builds whose ``REMORA_DATA_DIR`` holds that directory; the PnetCDF PR workflow makes a sparse
 clone of it. Each test is an input from ``Exec/IdealMiniGrid`` with the additions in its test
-directory, and runs 100 steps, as in the nightly suite. All but ``IdealMiniGrid_restart`` compare
-the final plotfile against a stored reference.
+directory, and runs 100 steps, as in the nightly suite, unless the table says otherwise. All but
+``IdealMiniGrid_restart`` and ``IdealMiniGridClim_ML`` compare the final plotfile against a
+stored reference.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | n_cell   | Covers                                                  |
@@ -744,6 +745,10 @@ the final plotfile against a stored reference.
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGridClim               | 10 16 20 | climatology nudging, with the climatology and nudging   |
 |                                 |          | coefficients from files (``inputs_clim_nudg``)          |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealMiniGridClim_ML            | 10 16 20 | climatology nudging with a refined patch, whose         |
+|                                 |          | nudging coefficients come from level 0; 10 steps, and   |
+|                                 |          | level 1 must cover 2560 cells                           |
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGrid_synth_hires       | 10 10 4  | grid and initial state read on level 1 and averaged     |
 |                                 |          | down (``inputs_synth_hires``)                           |
