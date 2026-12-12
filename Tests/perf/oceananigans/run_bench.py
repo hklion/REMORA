@@ -279,7 +279,10 @@ def main():
         for cfg in a.configs:
             res = {}
             for model in a.models:
-                if model == "remora" and not (a.remora_gpu if cfg == "gpu" else a.remora):
+                gpu = parse_config(cfg)[0] == "gpu"
+                if model == "remora" and not (a.remora_gpu if gpu else a.remora):
+                    print(f"{model:12s} {cfg:6s} {s:14s} skipped: no "
+                          f"{'--remora-gpu' if gpu else '--remora'} binary given", flush=True)
                     continue
                 rundir = os.path.join(a.work, f"{model}_{cfg.replace(':', '')}_{s}")
                 print(f"{model:12s} {cfg:6s} {s:14s} dt={dt:g}", flush=True)
