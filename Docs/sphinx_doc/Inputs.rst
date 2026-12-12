@@ -557,10 +557,14 @@ Notes
    they take the refinement perturbation at the interface from 1.29x ROMS's to 1.01x. Each is
    an integer, 0 or 1 unless stated. Like all of mesh refinement they are experimental.
 
-   -  **remora.cf_avgdown_stencil** (default 1) averages the fine barotropic velocity onto a
-      coarse face over ROMS's ``fine2coarse2d`` stencil -- half-width (ratio - 1)/2 in both
-      directions, so nine fine faces at ratio 3 -- instead of only the faces that tile the
-      coarse face. Not conservative in principle; about 3e-10 of volume drift in practice.
+   -  **remora.cf_avgdown_stencil** (default 1) averages the fine velocity, barotropic and
+      3D, onto a coarse face over ROMS's ``fine2coarse`` stencil -- half-width (ratio - 1)/2 in
+      both directions, so nine fine faces at ratio 3 and 25 at ratio 5, and one either side at
+      ratio 2, which ROMS does not support -- instead of only the faces that tile the coarse
+      face. Not conservative in principle; about 3e-10 of volume drift in practice.
+      ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
+      average-down and aborts if they differ by more than ``remora.check_cf_tol``
+      (relative); it needs an odd ratio and no land under the patch.
 
    -  **remora.cf_avgdown_volume_weighted** (default 0) averages the fine tracers onto the
       coarse level weighted by cell volume, ``Hz/(pm*pn)``, as well as by the mask. The

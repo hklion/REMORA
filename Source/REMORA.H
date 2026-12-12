@@ -933,6 +933,8 @@ public:
 
     /** \brief check that fine cell edges sum to the coarse edge across an interface */
     void check_cf_metrics (int crse_lev);
+    /** \brief abort unless the fine-to-coarse velocity average matches ROMS's fine2coarse */
+    void check_cf_avgdown (int crse_lev);
     void check_plot_nodal_z (const amrex::Vector<const amrex::MultiFab*>& nd,
                              const amrex::Vector<amrex::Geometry>& g);
 
@@ -2378,12 +2380,12 @@ private:
      *         total; they differ in the profile along the interface. On by default: it removes
      *         the fine level's own excess divergence there. */
     int cf_flux_pc = 1;
-    /** \brief average the fine velocity onto the coarse over ROMS's nine-point stencil
-     *         (fine2coarse2d, half-width (Rscale-1)/2 in both directions) instead of only the
-     *         faces that tile the coarse face. On by default: with cf_flux_pc it takes the
+    /** \brief average the fine velocity onto the coarse over ROMS's fine2coarse stencil
+     *         (half-width (Rscale-1)/2 in both directions: nine fine faces at ratio 3, 25 at
+     *         ratio 5) instead of only the faces that tile the coarse face. On by default: with cf_flux_pc it takes the
      *         interface refinement perturbation from 1.29x ROMS's to 1.01x on the matched
      *         dogbone, the residual 1% closing only with cf_impose_flux, which stays off. Not
-     *         conservative in principle -- the nine-point mean does not preserve transport
+     *         conservative in principle -- the stencil mean does not preserve transport
      *         across the interface -- but only about 3e-10 of volume drift in practice, well
      *         under the free-surface ghost band's cost. */
     int cf_avgdown_stencil = 1;
@@ -2407,8 +2409,11 @@ private:
     /** \brief measure whether fine cell edges tile the coarse ones at a coarse-fine
      *         interface, which is what makes the imposed mass flux conservative */
     int check_cf_metrics_flag = 0;
-    /** \brief tolerance for the above */
+    /** \brief tolerance for the above, and for check_cf_avgdown_flag */
     amrex::Real check_cf_tol = 1.e-12;
+    /** \brief recompute the fine-to-coarse velocity average as ROMS's fine2coarse does after
+     *         every average-down, and abort past check_cf_tol (relative) if it differs */
+    int check_cf_avgdown_flag = 0;
 
     /** \brief check the nodal z a viewer rebuilds from the plotfile's Nu_nd set against
      *         z_phys_nd on each level, and fine against coarse at coincident nodes */

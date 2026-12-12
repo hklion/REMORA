@@ -891,6 +891,14 @@ compose_test_input_from_file(Seamount_ML_uniform_salt_control
 add_test_r_selfdiffer(Seamount_ML_uniform_salt_control "remora_exec" "plt00010"
                       "remora.do_reflux=1" "remora.do_reflux=0")
 
+# The fine-to-coarse velocity average must be ROMS's fine2coarse mean over ratio x ratio fine
+# faces. check_cf_avgdown recomputes it the way ROMS does and aborts past check_cf_tol, so
+# reaching the printed line, which it prints only once the fine velocity is nonzero, is the
+# assertion. Ratio 5, the smallest at which the stencil is wider than one fine face on each
+# side of the coarse face: 7e-16 relative, against 1.9 (2.6e-4 m/s) for a half-width of 1.
+compose_test_input(Seamount_ML_r5_avgdown Seamount)
+add_test_log(Seamount_ML_r5_avgdown "remora_exec" "CF average-down stencil")
+
 # The cached coarse-fine fills, checked against a recomputation on every replay
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by
@@ -946,7 +954,7 @@ add_test_conservation(DogboneAnalytic_ML_conservation DogboneAnalytic_ML_subcycl
 # The conservative path, pinned at a tighter bound (1e-8). Switching off only the two
 # ghost-band knobs keeps ROMS's restriction stencil and flux distribution and brings the drift
 # back to 2.0e-09, where the transport side of the interface sits on its own: of that,
-# cf_avgdown_stencil's nine-point mean costs about 3e-10 and cf_flux_pc is exactly neutral
+# cf_avgdown_stencil's stencil mean costs about 3e-10 and cf_flux_pc is exactly neutral
 # (both measured; no lane isolates either). If this lane drifts, the conservative path has
 # regressed whatever the default path is doing.
 add_test_conservation(DogboneAnalytic_ML_conservation_cons DogboneAnalytic_ML_subcycle "remora_exec"

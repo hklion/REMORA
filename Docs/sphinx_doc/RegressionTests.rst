@@ -417,6 +417,10 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 |                                 |          |                                                         |
 |                                 |          | does not hold trivially                                 |
 +---------------------------------+----------+---------------------------------------------------------+
+| Seamount_ML_r5_avgdown          | 49 48 13 | the fine-to-coarse velocity average is ROMS's mean over |
+|                                 |          |                                                         |
+|                                 |          | 5 x 5 fine faces at ratio 5                             |
++---------------------------------+----------+---------------------------------------------------------+
 | BoundaryLayer_ML_plot_z         | 39 4 30  | the node positions a viewer rebuilds from the plotfile  |
 |                                 |          |                                                         |
 |                                 |          | reproduce ``z_phys_nd`` on every level                  |
@@ -443,6 +447,13 @@ check runs under ``remora.check_cf_metrics`` and aborts past ``remora.check_cf_t
 printed summary is the assertion. It measures 0 at ratio 2 and 1.4e-16 at ratio 3; every other
 multi-level case has uniform ``pm`` and ``pn``, which is why the BoundaryLayer lane is needed. It is not
 guaranteed on the NetCDF grid path, where a finer level's metrics are interpolated from the parent's.
+
+``Seamount_ML_r5_avgdown`` recomputes each fine-to-coarse velocity average the way ROMS's ``fine2coarse``
+does, over the fine faces within (ratio - 1)/2 of the coarse face's centre in both directions, and aborts
+under ``remora.check_cf_avgdown`` unless the coarse velocity matches it; the summary is printed only once
+the fine velocity is nonzero, so reaching it is the assertion. Ratio 5 is the smallest at which that
+stencil reaches more than one fine face either side of the coarse face, so it is the one that tells a
+ratio-dependent stencil from a fixed one: 7e-16 relative, against 1.9 for a half-width fixed at 1.
 
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the
