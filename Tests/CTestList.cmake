@@ -800,6 +800,10 @@ add_test_restart_exact(BoundaryLayer_KPP_restart "remora_exec" "plt00010" "chk00
 compose_test_input(BoundaryLayer_KPP_nonlocal_abort BoundaryLayer)
 add_test_abort(BoundaryLayer_KPP_nonlocal_abort "remora_exec"
     "remora.kpp_nonlocal and remora.kpp_shapiro need remora.kpp_surface_layer = true")
+# An analytic grid's x_rho starts at prob_lo, where the problem places its cells: the bathymetry,
+# a function of x_rho, gives the initial volume computed from the closed form in the input.
+compose_test_input(BoundaryLayer_prob_lo_coords BoundaryLayer)
+add_test_log(BoundaryLayer_prob_lo_coords "remora_exec" "VOLUME *= *18708829785.3")
 add_test_r(DogboneAnalytic              "remora_exec" "plt00010")
 add_test_r(DogboneAnalytic_MLvel        "remora_exec" "plt_ml00010")
 # MLvel with cf_avgdown_volume_weighted: must match its own gold and differ from MLvel's, so

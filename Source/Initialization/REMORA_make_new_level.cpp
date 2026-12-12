@@ -1240,10 +1240,16 @@ REMORA::set_derived_metrics (int lev)
 }
 
 /**
+ * Analytic-grid coordinates from the metrics, as in ROMS ana_grid (x_rho = (i+1/2)/pm, x_psi =
+ * i/pm, ...), offset by geometry.prob_lo so that they agree with the analytic problems, which
+ * place cell i at prob_lo + (i+1/2)*dx.
+ *
  * @param[in   ]lev   level to operate on
  */
 void
 REMORA::set_grid_coords_from_grid_scale (int lev) {
+    const Real xlo = geom[lev].ProbLo(0);
+    const Real ylo = geom[lev].ProbLo(1);
     for ( MFIter mfi(*vec_xr[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi )
     {
         Array4<const Real> const& pm = vec_pm[lev]->const_array(mfi);
@@ -1260,36 +1266,37 @@ REMORA::set_grid_coords_from_grid_scale (int lev) {
         Box bx = mfi.growntilebox(IntVect(NGROW,NGROW,0));
         ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xr(i,j,0) = (i + Real(0.5)) / pm(i,j,0);
-            yr(i,j,0) = (j + Real(0.5)) / pn(i,j,0);
+            xr(i,j,0) = xlo + (i + Real(0.5)) / pm(i,j,0);
+            yr(i,j,0) = ylo + (j + Real(0.5)) / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(1,0,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xu(i,j,0) = i / pm(i,j,0);
-            yu(i,j,0) = (j + Real(0.5)) / pn(i,j,0);
+            xu(i,j,0) = xlo + i / pm(i,j,0);
+            yu(i,j,0) = ylo + (j + Real(0.5)) / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(0,1,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xv(i,j,0) = (i + Real(0.5)) / pm(i,j,0);
-            yv(i,j,0) = j / pn(i,j,0);
+            xv(i,j,0) = xlo + (i + Real(0.5)) / pm(i,j,0);
+            yv(i,j,0) = ylo + j / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(1,1,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xp(i,j,0) = i / pm(i,j,0);
-            yp(i,j,0) = j / pn(i,j,0);
+            xp(i,j,0) = xlo + i / pm(i,j,0);
+            yp(i,j,0) = ylo + j / pn(i,j,0);
         });
     }
 }
 
 /**
  * Set a level's x/y coordinates at rho, u, v and psi points wherever they are not read from a
- * grid file. An analytic grid uses (i+1/2)/pm and the like on every level, as ROMS ana_grid
- * does and as the analytic problems ported from it expect. On a NetCDF grid, a level 0 built
- * from a high-resolution file sums the cell widths from its south-west corner, and a refined
- * level interpolates its parent, so every level agrees with the level-0 coordinates.
+ * grid file. An analytic grid uses prob_lo + (i+1/2)/pm and the like on every level, as ROMS
+ * ana_grid does apart from the origin, and as the analytic problems ported from it expect. On a
+ * NetCDF grid, a level 0 built from a high-resolution file sums the cell widths from its
+ * south-west corner, and a refined level interpolates its parent, so every level agrees with
+ * the level-0 coordinates.
  *
  * @param[in   ] lev   level to operate on
  */

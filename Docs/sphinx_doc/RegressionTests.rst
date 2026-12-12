@@ -897,7 +897,8 @@ Grid input tests
 ----------------
 
 These check that grid, Coriolis and domain inputs which would otherwise run with wrong or
-misleading values are rejected or reported.
+misleading values are rejected or reported, and that an analytic grid is placed where the
+domain says.
 
 
 +---------------------------------+----------+---------------------------------------------------------+
@@ -912,6 +913,14 @@ misleading values are rejected or reported.
 | Seamount_deep_bathymetry        | 49 48 13 | bathymetry deeper than ``prob_lo`` z (5000 m against    |
 |                                 |          |                                                         |
 |                                 |          | 4000 m) runs and is reported                            |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_prob_lo_coords    | 39 4 30  | on a uniform analytic grid starting 50 km offshore      |
+|                                 |          |                                                         |
+|                                 |          | (``prob_lo`` x = 50000), ``x_rho`` starts at            |
+|                                 |          |                                                         |
+|                                 |          | ``prob_lo``: the initial volume of the bathymetry, a    |
+|                                 |          |                                                         |
+|                                 |          | function of ``x_rho``, matches the closed form          |
 +---------------------------------+----------+---------------------------------------------------------+
 
 Plotfile variable tests

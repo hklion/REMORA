@@ -161,12 +161,13 @@ REMORA::init_beta_plane_coriolis (int lev)
         // Units: yr is metric (1/pn, or y_rho from the grid file), so beta_plane assumes
         // prob_lo/prob_hi are too. A domain given in degrees would silently mix the two.
         Real Esize = geomdata.ProbHi()[1] - geomdata.ProbLo()[1];
+        // f is coriolis_f0 at mid-domain, as in ROMS ana_grid, whose y is measured from the
+        // southern edge. An analytic grid's yr starts at prob_lo; a grid file's is used as is.
+        Real ysouth = (solverChoice.ic_type == IC_Type::analytic) ? geomdata.ProbLo()[1] : zero;
 
         ParallelFor(makeSlab(bx,2,0), [=] AMREX_GPU_DEVICE (int i, int j, int )
         {
-            // yr is measured from the southern edge of the domain (ROMS ana_grid convention), so
-            // f is coriolis_f0 at mid-domain. Adding prob_lo back would shift f by beta*prob_lo.
-            fcor_arr(i,j,0) = coriolis_f0 + coriolis_beta * (yr_arr(i,j,0) - Real(0.5) * Esize);
+            fcor_arr(i,j,0) = coriolis_f0 + coriolis_beta * (yr_arr(i,j,0) - ysouth - Real(0.5) * Esize);
         });
     } //mfi
 
