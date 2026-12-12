@@ -69,8 +69,7 @@ K-Profile Parameterization (KPP)
 
 .. warning::
 
-   KPP is experimental. It has been compared with ROMS on a single level only, and has not
-   been run on GPUs.
+   KPP is experimental. It has been compared with ROMS on a single level only.
 
 ``remora.vertical_mixing_type = kpp`` selects the K-profile parameterization of Large,
 McWilliams and Doney (1994), as ROMS computes it in ``lmd_vmix.F``, ``lmd_skpp.F`` and
