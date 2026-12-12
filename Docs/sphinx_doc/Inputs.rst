@@ -561,10 +561,16 @@ Notes
       3D, onto a coarse face over ROMS's ``fine2coarse`` stencil -- half-width (ratio - 1)/2 in
       both directions, so nine fine faces at ratio 3 and 25 at ratio 5, and one either side at
       ratio 2, which ROMS does not support -- instead of only the faces that tile the coarse
-      face. Not conservative in principle; about 3e-10 of volume drift in practice.
+      face. Not conservative in principle; about 3e-10 of volume drift in practice. The
+      stencil reads (ratio - 1)/2 ghost cells of the fine level, so with it the largest
+      horizontal refinement ratio is 5, or 7 when ubar and vbar are not averaged down
+      (``remora.do_substep = 0`` or ``remora.cf_avgdown_bar = 0``); a larger one is
+      rejected at startup.
       ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
-      average-down and aborts if they differ by more than ``remora.check_cf_tol``
-      (relative); it needs an odd ratio and no land under the patch.
+      average-down and aborts if they differ by more than ``remora.check_cf_tol`` (relative,
+      the tolerance ``remora.check_cf_metrics`` also uses). It needs an odd ratio and
+      ``remora.cf_avgdown_stencil``, and reports a difference wherever land lies under part
+      of a stencil, where the average is not yet ROMS's mean over the wet faces.
 
    -  **remora.cf_avgdown_volume_weighted** (default 0) averages the fine tracers onto the
       coarse level weighted by cell volume, ``Hz/(pm*pn)``, as well as by the mask. The
