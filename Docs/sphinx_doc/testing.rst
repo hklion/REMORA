@@ -80,6 +80,9 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   retained turbulence fields, coarse latest-slot mapping into both new history slots,
   and transfer of predictor values including endpoints.
   A new patch spanning the periodic direction must have ghosts equal to their images.
+  The per-step ghost fill, given distinct constants in the two coarse history slots, must
+  put the value at the fine time (interpolated in time when subcycling, the latest in
+  lockstep) into the coarse-fine ghost cells of both fine history slots.
 - ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.
@@ -193,6 +196,14 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     Pin ``amr.n_error_buf``, ``amr.blocking_factor`` and ``amr.grid_eff`` in the input: each moves the grids
     without any tagging having changed, and ``main.cpp`` sets the first two rather than taking AMReX's
     defaults.
+
+``add_test_nc_history``, ``add_test_nc_layout``, ``add_test_nc_history_restart``
+    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` only. Compare NetCDF history files with
+    ``ncmpidiff``, which checks the headers and every value. ``add_test_nc_history`` compares the run's history file with a gold copy in
+    ``REMORA_Gold_Files/<Name>/``; a value passes if it is within 1e-11 absolute or relative.
+    ``add_test_nc_layout`` runs a case under two sets of options that change the box layout and requires
+    identical files. ``add_test_nc_history_restart`` stops a run partway with a checkpoint, restarts it,
+    and requires the history file the restart continues to end up identical to that of a continuous run.
 
 Cheap lanes are worth adding: ``remora.max_step = 0`` with ``remora.plot_int = 1`` is a legal
 initialize-and-dump run of about a second, which is enough for ``add_test_extrema`` to pin an initial

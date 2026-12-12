@@ -20,6 +20,8 @@ using namespace amrex;
  * @param[in   ] Akv      vertical viscosity coefficient
  * @param[in   ] sstr     surface flux
  * @param[in   ] bstr     bottom flux
+ * @param[in   ] ghats    KPP nonlocal transport per unit diffusivity at w-levels, for
+ *                        temperature and salinity, or null
  * @param[in   ] z_r      z coordinates at rho points
  * @param[in   ] pm       1/dx
  * @param[in   ] pn       1/dy
@@ -43,6 +45,7 @@ REMORA::prestep_diffusion (const Box& vel_bx, const Box& gbx,
                           const Array4<Real const>& Akv,
                           const Array4<Real const>& sstr,
                           const Array4<Real const>& bstr,
+                          const Array4<Real const>& ghats,
                           const Array4<Real const>& z_r,
                           const Array4<Real const>& pm,
                           const Array4<Real const>& pn,
@@ -114,6 +117,13 @@ REMORA::prestep_diffusion (const Box& vel_bx, const Box& gbx,
                                        (Akv(i,j,kp)     +Akv(i-io,j-jo,kp));
                 FCb(i,j,0) = FC_hi;
             }
+        }
+
+        // The KPP nonlocal flux at the interior w-levels, with the full time step as in ROMS
+        // pre_step3d
+        if (ghats) {
+            if (k > 0) { FC_lo -= dt_lev*Akv(i,j,k  )*ghats(i,j,k  ); }
+            if (k < N) { FC_hi -= dt_lev*Akv(i,j,k+1)*ghats(i,j,k+1); }
         }
 
         if (scheme_c.value == 0) {

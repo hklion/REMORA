@@ -27,6 +27,7 @@ class NCTimeSeries
                       amrex::MultiFab* a_mf_var,
                       bool a_is2d, bool a_save_interpolated,
                       double a_time_ref,
+                      const std::unique_ptr<amrex::MultiFab>* a_mskr,
                       const LatLonRegridOptions* a_regrid_options = nullptr,
                       const amrex::MultiFab* a_target_lon = nullptr,
                       const amrex::MultiFab* a_target_lat = nullptr);
@@ -166,6 +167,11 @@ class NCTimeSeries
          * Filled by update_interpolated_to_time if save_interpolated==false. Otherwise,
          * just used for getting box array, nodality, and distribution mapping */
         amrex::MultiFab* mf_var;
+        /** The level-0 rho-point mask, held by REMORA; read when a record is, since the
+         *  level may have been remade since the series was built */
+        const std::unique_ptr<amrex::MultiFab>* mskr = nullptr;
+        /// Whether the number of land points holding missing values has been printed
+        bool reported_missing = false;
 
         /// The boxes read_in_at_time reads on this rank, for the layout below
         amrex::Vector<amrex::Box> read_region;

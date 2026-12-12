@@ -258,6 +258,10 @@ REMORA::WriteCheckpointFile ()
        }
        VisMF::Write(*(vec_Akv[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "Akv"));
        VisMF::Write(*(vec_Akt[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "Akt"));
+       // The KPP surface boundary layer depth, which the next step starts from
+       if (vec_hsbl[lev]) {
+           VisMF::Write(*(vec_hsbl[lev]), amrex::MultiFabFileFullPrefix(lev, checkpointname, "Level_", "hsbl"));
+       }
 
        // The end-of-step snapshots a subcycled finer level interpolates between (see
        // roll_2d_snapshot and store_2d_flux). Each step rolls the previous step's into the
@@ -637,6 +641,12 @@ REMORA::ReadCheckpointFile ()
        }
        VisMF::Read(*(vec_Akt[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Akt"));
        VisMF::Read(*(vec_Akv[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Akv"));
+       // A checkpoint written without the KPP surface boundary layer leaves its depth zero, as
+       // at the start of a run
+       const std::string hsbl_name = amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "hsbl");
+       if (vec_hsbl[lev] && VisMF::Exist(hsbl_name)) {
+           VisMF::Read(*(vec_hsbl[lev]), hsbl_name);
+       }
 
        // The subcycling snapshots (see WriteCheckpointFile). A checkpoint written before they
        // were saved, or at a level that had not taken a step, leaves them as a fresh level

@@ -16,7 +16,8 @@ There are currently 73 regression tests which are run as part of every PR on a r
 * 13 that assert a misconfigured input fails for the stated reason.
 
 PnetCDF builds add two more that assert the structure of the refined grid, read from a NetCDF grid
-file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`).
+file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`), and three that check NetCDF history
+output (see :ref:`sec:ci-netcdf-output-tests`).
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
 `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add ten more that read its
 IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
@@ -721,6 +722,31 @@ the final plotfile against a stored reference.
 |                                 |          | down (``inputs_synth_hires``)                           |
 +---------------------------------+----------+---------------------------------------------------------+
 
+.. _sec:ci-netcdf-output-tests:
+
+NetCDF output tests
+-------------------
+
+These write the masked ``DogboneAnalytic_maskring`` case as a NetCDF history file
+(``remora.plotfile_type = netcdf``) with three records, at steps 0, 5 and 10, and compare history
+files with PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build where CMake
+finds ``ncmpidiff``, and need no REMORA-data files.
+
++------------------------------------+----------+------------------------------------------------------+
+| Test                               | nx ny nz | What it asserts                                      |
++====================================+==========+======================================================+
+| DogboneAnalytic_nc_history         | 42 15 16 | the history file matches a stored reference to 1e-11 |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_mgs8    | 42 15 16 | 12 boxes write the same file as 2: each box writes   |
+|                                    |          | its part of the file in the right place, and points  |
+|                                    |          | on a face between boxes once                         |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_restart | 42 15 16 | a run restarted from its step-5 checkpoint continues |
+|                                    |          | the history file at the right record and ends with   |
+|                                    |          | the continuous run's file                            |
++------------------------------------+----------+------------------------------------------------------+
+
+
 .. _sec:ci-relative-wind-tests:
 
 Relative wind tests
@@ -795,8 +821,10 @@ the gustiness gives it and takes the direction of whatever round-off remains.
 KPP vertical mixing tests
 -------------------------
 
-These cover the interior mixing of **remora.vertical_mixing_type = kpp**. The comparisons run
-the case twice, with an option on and off, and need no reference file.
+These cover **remora.vertical_mixing_type = kpp**. The comparisons run the case twice, with an
+option on and off, and need no reference file. Upwelling_KPP_convection and the tests of the
+Richardson number averages turn the surface boundary layer off, since in BoundaryLayer it
+replaces the interior coefficients wherever the shear mixes.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
@@ -828,6 +856,30 @@ the case twice, with an option on and off, and need no reference file.
 | BoundaryLayer_KPP_tiled         | 39 4 30  | with both averages on, small tiles give the same        |
 |                                 |          |                                                         |
 |                                 |          | answer as one tile per box, bitwise                     |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_surface_layer | 39 4 30  | the surface boundary layer changes the answer           |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_nonlocal      | 39 4 30  | under surface cooling (``air_temperature = 5``), the    |
+|                                 |          |                                                         |
+|                                 |          | nonlocal transport changes the answer                   |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_shapiro       | 39 4 30  | the Shapiro filter of the surface layer depth changes   |
+|                                 |          |                                                         |
+|                                 |          | the answer                                              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | with the Shapiro filter on, small tiles give the same   |
+| shapiro_tiled                   |          |                                                         |
+|                                 |          | answer as one tile per box, bitwise                     |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_restart       | 39 4 30  | under surface cooling, a run restarted from step 5      |
+|                                 |          |                                                         |
+|                                 |          | matches the continuous run at step 10, bitwise, so the  |
+|                                 |          |                                                         |
+|                                 |          | checkpoint carries the surface layer depth              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | the nonlocal transport requested without the surface    |
+| nonlocal_abort                  |          |                                                         |
+|                                 |          | boundary layer is rejected                              |
 +---------------------------------+----------+---------------------------------------------------------+
 | Upwelling_KPP_ri\_              | 41 80 16 | an average of the Richardson number requested with      |
 | smoothing_abort                 |          |                                                         |

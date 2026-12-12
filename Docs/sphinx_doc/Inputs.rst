@@ -105,6 +105,8 @@ Without the high-resolution options below, ``remora.ic_type = netcdf`` needs bot
 
 The level-0 files follow the ROMS layout. With ``remora.n_cell = nx ny nz``, rho-point variables (``h``, ``pm``, ``pn``, ``mask_rho``, ``f``, ``x_rho``, ``temp``, ``zeta``, ...) are ``nx+2`` by ``ny+2``, one ring of cells around the domain; u-point variables (``x_u``, ``u``) are ``nx+1`` by ``ny+2``, v-point variables (``x_v``, ``v``) ``nx+2`` by ``ny+1``, and psi-point variables (``x_psi``, ``lon_psi``) ``nx+1`` by ``ny+1``. ``temp``, ``salt``, ``u`` and ``v`` have ``nz`` vertical levels. As it reads each variable from a level-0 grid, initial-condition or nudging-coefficient file, REMORA checks it against these sizes and stops with a message naming the variable if it differs, or if the file lacks it. ``pm`` and ``pn`` are inverse cell widths in 1/m: REMORA stops if either is not positive, and warns if either exceeds 1 (a cell narrower than 1 m), which usually means the file gives them in 1/degree.
 
+Initial, climatology, boundary and forcing files often mark land with a fill value. REMORA treats a value read from them as missing if it equals the variable's ``_FillValue`` or ``missing_value`` attribute, equals the NetCDF default fill value (about 9.97e36, which points never written hold when a variable has no ``_FillValue``), or is not finite. This applies to the initial state (``temp``, ``salt``, ``u``, ``v``, ``zeta``, dyes and biology tracers, from ``remora.nc_init_file_0`` or ``remora.nc_init_file_hires``), to the climatology (``remora.nc_clim_his_file``) and boundary (``remora.nc_bdry_file``) series, and to forcing given on the model grid (``remora.nc_frc_file``). A missing value becomes zero, as in ROMS. For each variable, REMORA prints how many land points it set to zero; for a time series, only for the first record that has any. If a missing value falls on a water point of the domain, or of a boundary strip along it, REMORA stops and names the variable, the file and the number of points, because no replacement value would be right there. Water is judged by the run's land mask; a u or v point is water when the rho points on both sides of it are. Points of the ring outside the domain, and at the ends of a boundary strip, become zero without being checked. Forcing on a lat-lon grid treats missing values in its interpolation instead (see the lat-lon forcing section).
+
 Boundary condition options with NetCDF boundary data are equivalent to ROMS clamped, Chapman-Flather, and Orlanski + Nudging boundary conditions. Options and examples can be found in the section on :ref:`Domain Boundary Conditions <sec:domainBCs>`.
 
 Grid and Initial Data on Refined Levels
@@ -1835,6 +1837,26 @@ values of ROMS ``mod_scalars.F``.
 |                                  | vertically (ROMS ``RI_VERAVG``).     |                   |                |
 |                                  |                                      |                   |                |
 |                                  | Needs ``kpp_ri_splines = false``.    |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_surface_layer**     | Surface boundary layer (ROMS         | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | ``LMD_SKPP``)                        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_nonlocal**          | Nonlocal transport of temperature    | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | and salinity in the surface layer    |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_NONLOCAL``). Needs       |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_shapiro**           | Smooth the surface layer depth       | true / false      | false          |
+|                                  |                                      |                   |                |
+|                                  | horizontally with a Shapiro filter   |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_SHAPIRO``). Needs        |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
 
 .. _list-of-parameters surface-forcing:

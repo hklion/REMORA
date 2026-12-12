@@ -11,11 +11,12 @@ NCVectorTimeSeries::NCVectorTimeSeries (const Vector<std::string>& file_names,
                                         const std::string& time_name, const Box& domain,
                                         MultiFab* x_model, MultiFab* y_model,
                                         MultiFab* x_rho, MultiFab* y_rho,
-                                        double time_ref, const LatLonRegridOptions& options,
+                                        double time_ref, const std::unique_ptr<MultiFab>* mskr,
+                                        const LatLonRegridOptions& options,
                                         const MultiFab* lon, const MultiFab* lat)
     : m_file_names(file_names), m_name{x_name, y_name}, m_time_name(time_name),
       m_domain(domain), m_model{x_model, y_model}, m_rho{x_rho, y_rho},
-      m_time_ref(time_ref), m_options(&options), m_lon(lon), m_lat(lat)
+      m_time_ref(time_ref), m_mskr(mskr), m_options(&options), m_lon(lon), m_lat(lat)
 {}
 
 void
@@ -54,7 +55,7 @@ NCVectorTimeSeries::Initialize ()
         MultiFab* target = m_on_rho ? m_rho[dir] : m_model[dir];
         m_series[dir] = std::make_unique<NCTimeSeries>(m_file_names, m_name[dir], m_time_name,
                                                        m_domain, target, true, false, m_time_ref,
-                                                       m_options, m_lon, m_lat);
+                                                       m_mskr, m_options, m_lon, m_lat);
         m_series[dir]->Initialize();
     }
 

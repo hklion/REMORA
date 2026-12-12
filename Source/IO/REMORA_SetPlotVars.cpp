@@ -219,6 +219,11 @@ REMORA::set2DPlotVariables (const std::string& pp_plot_var_names_2d)
     if (containerHasElement(plot_var_names_2d, "srflux")) tmp_plot_names.push_back("srflux");
     if (containerHasElement(plot_var_names_2d, "shflux")) tmp_plot_names.push_back("shflux");
     if (containerHasElement(plot_var_names_2d, "rain"))   tmp_plot_names.push_back("rain");
+    // The KPP surface boundary layer depth exists only with that layer; AMReX plotfiles only
+    if (containerHasElement(plot_var_names_2d, "hsbl") && plotfile_type == PlotfileType::amrex &&
+        solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_surface_layer) {
+        tmp_plot_names.push_back("hsbl");
+    }
 
     if (containerHasElement(plot_var_names_2d, "mask_rho")) tmp_plot_names.push_back("mask_rho");
     if (containerHasElement(plot_var_names_2d, "mask_u")) tmp_plot_names.push_back("mask_u");

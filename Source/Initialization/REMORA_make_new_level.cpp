@@ -629,6 +629,9 @@ void REMORA::resize_stuff(int lev)
     vec_alpha.resize(lev+1);
     vec_beta.resize(lev+1);
     vec_alfaobeta.resize(lev+1);
+    vec_pden.resize(lev+1);
+    vec_hsbl.resize(lev+1);
+    vec_ghats.resize(lev+1);
 
     vec_DUon.resize(lev+1);
     vec_DVom.resize(lev+1);
@@ -700,6 +703,8 @@ void REMORA::resize_stuff(int lev)
 
     vec_tke.resize(lev+1);
     vec_gls.resize(lev+1);
+    vec_tke_slots.resize(lev+1);
+    vec_gls_slots.resize(lev+1);
     vec_Lscale.resize(lev+1);
     vec_Akk.resize(lev+1);
     vec_Akp.resize(lev+1);
@@ -882,14 +887,34 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_ddmix) {
         vec_alfaobeta[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
     }
+    if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_surface_layer) {
+        vec_pden[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
+        // As in ROMS, the first step starts from a boundary layer of zero depth
+        vec_hsbl[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        vec_hsbl[lev]->setVal(zero);
+        // The bulk fluxes allocate the surface alpha and beta when they are on
+        if (!solverChoice.bulk_fluxes && !solverChoice.atm2ocn_flux_mode) {
+            vec_alpha[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+            vec_beta[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        }
+        if (solverChoice.kpp_nonlocal) {
+            vec_ghats[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,NAT,IntVect(0,0,0)));
+            vec_ghats[lev]->setVal(zero);
+        }
+    }
 
     if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
         vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
         vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+        for (int n = 0; n < 2; ++n) {
+            vec_tke_slots[lev][n] = std::make_unique<MultiFab>(*vec_tke[lev], amrex::make_alias, n, 1);
+            vec_gls_slots[lev][n] = std::make_unique<MultiFab>(*vec_gls[lev], amrex::make_alias, n, 1);
+        }
         vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
         vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
         vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
     }
+
 
     // surface/bottom tracer fluxes for update
     vec_stflx[lev].reset(new MultiFab(ba2d,dm,ncons,IntVect(NGROW,NGROW,0)));

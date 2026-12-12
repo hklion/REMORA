@@ -190,9 +190,9 @@ GPU and build-configuration traps that CPU builds miss:
   and compare plotfiles with `fcompare` (success prints `PLOTFILE AGREE`). If no test covers the
   code, add a regression test, or a unit test if the code is self-contained.
 - Watch for degenerate checks. Passive tracers are identically zero in several cases, open
-  boundary conditions can overwrite edge faces, and some paths have no test at all: the CFL
-  timestep (every input sets `fixed_dt`), NetCDF history output, NetCDF forcing and
-  climatology, and (unless CI builds them) particles. Confirm a field is non-trivial with
+  boundary conditions can overwrite edge faces, and some paths have no effective test: the CFL
+  timestep (every input sets `fixed_dt`), NetCDF climatology reads (the `IdealMiniGridClim`
+  climatology equals its initial state), and (unless CI builds them) particles. Confirm a field is non-trivial with
   `fextrema`, and say when a change was verified by hand.
 - State what each number measures and in what units, and check record or time alignment
   before trusting a comparison.

@@ -71,18 +71,24 @@ init_state_from_netcdf (int lev,
                         const Vector<NCLocalFab>& NC_temp_fab,
                         const Vector<NCLocalFab>& NC_salt_fab,
                         const Vector<NCLocalFab>& NC_xvel_fab,
-                        const Vector<NCLocalFab>& NC_yvel_fab);
+                        const Vector<NCLocalFab>& NC_yvel_fab,
+                        const FArrayBox& mskr_fab, const Box& count_box,
+                        NCMissingCount* missing);
 
 /** \brief helper function to initialize biology tracer state from netcdf */
 void
 init_biology_state_from_netcdf (int lev, FArrayBox& biology_fab,
-                                const Vector<Vector<NCLocalFab>>& NC_biology_fab);
+                                const Vector<Vector<NCLocalFab>>& NC_biology_fab,
+                                const FArrayBox& mskr_fab, const Box& count_box,
+                                Vector<NCMissingCount>& missing);
 
 /** \brief helper function to initialize passive (dye) scalar state from netcdf */
 void
 init_scalar_state_from_netcdf (int lev, FArrayBox& scalar_fab,
                                const Vector<Vector<NCLocalFab>>& NC_scalar_fab,
-                               const Vector<Vector<int>>& scalar_in_file);
+                               const Vector<Vector<int>>& scalar_in_file,
+                               const FArrayBox& mskr_fab, const Box& count_box,
+                               Vector<NCMissingCount>& missing);
 
 /** \brief helper function to read bathymetry from netcdf */
 void
@@ -183,6 +189,20 @@ read_clim_nudg_coeff_from_netcdf (int lev, const Box& domain, const NCRegion& re
 /** \brief helper function to read in vector of data from netcdf */
 void read_vec_from_netcdf (int lev, const amrex::Vector<std::string>& fnames, const std::string& field_name, amrex::Vector<int>& vec_dat);
 
+namespace {
+//! Names in the initial file of the fields init_state_from_netcdf fills, in its order
+const char* const init_state_names[4] = {"temp", "salt", "u", "v"};
+
+//! The initial files of a level, for a message
+std::string
+init_file_names (const Vector<std::string>& fnames)
+{
+    std::string names;
+    for (const auto& f : fnames) { names += (names.empty() ? "" : ", ") + f; }
+    return names;
+}
+} // namespace
+
 /**
  * @param lev Integer specifying the current level
  */
@@ -210,6 +230,7 @@ REMORA::init_data_from_netcdf (int lev)
     MultiFab mf_temp(*cons_new[lev], make_alias, Temp_comp, 1);
     MultiFab mf_salt(*cons_new[lev], make_alias, Salt_comp, 1);
 
+    NCMissingCount missing[4];
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -223,12 +244,22 @@ REMORA::init_data_from_netcdf (int lev)
         FArrayBox &xvel_fab = (*xvel_new[lev])[mfi];
         FArrayBox &yvel_fab = (*yvel_new[lev])[mfi];
 
+        NCMissingCount fab_missing[4];
         init_state_from_netcdf(lev, temp_fab, salt_fab,
                                xvel_fab, yvel_fab,
                                NC_temp_fab, NC_salt_fab,
-                               NC_xvel_fab, NC_yvel_fab);
+                               NC_xvel_fab, NC_yvel_fab,
+                               (*vec_mskr[lev])[mfi], mfi.validbox(), fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < 4; ++n) { missing[n] += fab_missing[n]; }
     } // mf
     } // omp
+    const std::string fnames = init_file_names(nc_init_file[lev]);
+    for (int n = 0; n < 4; ++n) {
+        report_missing_values(missing[n], init_state_names[n], fnames);
+    }
 
     // Zero every tracer past salinity. This is the starting point for the passive
     // scalars, which the read below overwrites for each dye the file carries; the
@@ -280,6 +311,7 @@ REMORA::init_scalars_from_netcdf (int lev)
 
     MultiFab mf_scalar(*cons_new[lev], make_alias, Tracer_comp, nscalar);
 
+    Vector<NCMissingCount> missing(nscalar);
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -288,8 +320,18 @@ REMORA::init_scalars_from_netcdf (int lev)
     for (MFIter mfi(mf_scalar, false); mfi.isValid(); ++mfi)
     {
         FArrayBox& scalar_fab = mf_scalar[mfi];
-        init_scalar_state_from_netcdf(lev, scalar_fab, NC_scalar_fab, scalar_in_file);
+        Vector<NCMissingCount> fab_missing(nscalar);
+        init_scalar_state_from_netcdf(lev, scalar_fab, NC_scalar_fab, scalar_in_file,
+                                      (*vec_mskr[lev])[mfi], mfi.validbox(), fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < nscalar; ++n) { missing[n] += fab_missing[n]; }
     }
+    }
+    const std::string fnames = init_file_names(nc_init_file[lev]);
+    for (int n = 0; n < nscalar; ++n) {
+        report_missing_values(missing[n], scalar_names[n], fnames);
     }
 }
 
@@ -327,6 +369,7 @@ REMORA::init_biology_from_netcdf (int lev)
 
     MultiFab mf_biology(*cons_new[lev], make_alias, Bio_comp, nbio);
 
+    Vector<NCMissingCount> missing(nbio);
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -335,8 +378,18 @@ REMORA::init_biology_from_netcdf (int lev)
     for (MFIter mfi(mf_biology, false); mfi.isValid(); ++mfi)
     {
         FArrayBox& biology_fab = mf_biology[mfi];
-        init_biology_state_from_netcdf(lev, biology_fab, NC_biology_fab);
+        Vector<NCMissingCount> fab_missing(nbio);
+        init_biology_state_from_netcdf(lev, biology_fab, NC_biology_fab,
+                                       (*vec_mskr[lev])[mfi], mfi.validbox(), fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < nbio; ++n) { missing[n] += fab_missing[n]; }
     }
+    }
+    const std::string fnames = init_file_names(nc_init_file[lev]);
+    for (int n = 0; n < nbio; ++n) {
+        report_missing_values(missing[n], biology_names[n], fnames);
     }
 }
 
@@ -367,6 +420,7 @@ REMORA::init_data_full_domain_from_netcdf ()
     MultiFab mf_temp(*vec_cons_full_domain[hires_init_level], make_alias, Temp_comp, 1);
     MultiFab mf_salt(*vec_cons_full_domain[hires_init_level], make_alias, Salt_comp, 1);
 
+    NCMissingCount missing[4];
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -380,12 +434,22 @@ REMORA::init_data_full_domain_from_netcdf ()
         FArrayBox &xvel_fab = (*vec_xvel_full_domain[hires_init_level])[mfi];
         FArrayBox &yvel_fab = (*vec_yvel_full_domain[hires_init_level])[mfi];
 
+        NCMissingCount fab_missing[4];
         init_state_from_netcdf(hires_init_level, temp_fab, salt_fab,
                                xvel_fab, yvel_fab,
                                NC_temp_fab, NC_salt_fab,
-                               NC_xvel_fab, NC_yvel_fab);
+                               NC_xvel_fab, NC_yvel_fab,
+                               (*vec_mskr_full_domain[hires_init_level])[mfi], mfi.validbox(),
+                               fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < 4; ++n) { missing[n] += fab_missing[n]; }
     } // mf
     } // omp
+    for (int n = 0; n < 4; ++n) {
+        report_missing_values(missing[n], init_state_names[n], nc_init_file_hires);
+    }
 
     vec_cons_full_domain[hires_init_level]->setVal(zero, Tracer_comp, ncons - Tracer_comp, vec_cons_full_domain[hires_init_level]->nGrowVect());
 
@@ -433,6 +497,7 @@ REMORA::init_scalars_full_domain_from_netcdf ()
 
     MultiFab mf_scalar(*vec_cons_full_domain[hires_init_level], make_alias, Tracer_comp, nscalar);
 
+    Vector<NCMissingCount> missing(nscalar);
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -441,8 +506,18 @@ REMORA::init_scalars_full_domain_from_netcdf ()
     for (MFIter mfi(mf_scalar, false); mfi.isValid(); ++mfi)
     {
         FArrayBox& scalar_fab = mf_scalar[mfi];
-        init_scalar_state_from_netcdf(hires_init_level, scalar_fab, NC_scalar_fab, scalar_in_file);
+        Vector<NCMissingCount> fab_missing(nscalar);
+        init_scalar_state_from_netcdf(hires_init_level, scalar_fab, NC_scalar_fab, scalar_in_file,
+                                      (*vec_mskr_full_domain[hires_init_level])[mfi],
+                                      mfi.validbox(), fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < nscalar; ++n) { missing[n] += fab_missing[n]; }
     }
+    }
+    for (int n = 0; n < nscalar; ++n) {
+        report_missing_values(missing[n], scalar_names[n], nc_init_file_hires);
     }
 }
 
@@ -472,6 +547,7 @@ REMORA::init_biology_full_domain_from_netcdf ()
 
     MultiFab mf_biology(*vec_cons_full_domain[hires_init_level], make_alias, Bio_comp, nbio);
 
+    Vector<NCMissingCount> missing(nbio);
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -480,8 +556,18 @@ REMORA::init_biology_full_domain_from_netcdf ()
     for (MFIter mfi(mf_biology, false); mfi.isValid(); ++mfi)
     {
         FArrayBox& biology_fab = mf_biology[mfi];
-        init_biology_state_from_netcdf(hires_init_level, biology_fab, NC_biology_fab);
+        Vector<NCMissingCount> fab_missing(nbio);
+        init_biology_state_from_netcdf(hires_init_level, biology_fab, NC_biology_fab,
+                                       (*vec_mskr_full_domain[hires_init_level])[mfi],
+                                       mfi.validbox(), fab_missing);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+        for (int n = 0; n < nbio; ++n) { missing[n] += fab_missing[n]; }
     }
+    }
+    for (int n = 0; n < nbio; ++n) {
+        report_missing_values(missing[n], biology_names[n], nc_init_file_hires);
     }
 
     // The average-down lives in init_biology_ic_full_domain, which owns both sources.
@@ -498,6 +584,7 @@ REMORA::init_zeta_from_netcdf (int lev)
     Vector<NCLocalFab> NC_zeta_fab     ; NC_zeta_fab.resize(num_boxes_at_level[lev]);
     const NCRegion region = nc_local_region(*vec_zeta[lev]);
 
+    NCMissingCount missing;
     for (int idx = 0; idx < num_boxes_at_level[lev]; idx++)
     {
         read_zeta_from_netcdf(lev,boxes_at_level[lev][idx], region, nc_init_file[lev][idx],
@@ -513,13 +600,20 @@ REMORA::init_zeta_from_netcdf (int lev)
             FArrayBox &zeta_fab  = (*vec_zeta[lev])[mfi];
 
             //
-            // copy_to copies on intersection from the pieces read for this rank, which cover its FABs
+            // The copy is on intersection from the pieces read for this rank, which cover its FABs
             //
 
-            NC_zeta_fab[idx].copy_to(zeta_fab, 0,0,1);
+            const NCMissingCount fab_missing =
+                NC_zeta_fab[idx].copy_to_zeroing_missing(zeta_fab, mfi.validbox(),
+                                                         (*vec_mskr[lev])[mfi]);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+            missing += fab_missing;
         } // mf
         } // omp
     } // idx
+    report_missing_values(missing, "zeta", init_file_names(nc_init_file[lev]));
 
     vec_zeta[lev]->FillBoundary(geom[lev].periodicity());
     (*physbcs[lev])(*vec_zeta[lev],*vec_mskr[lev].get(),0,1,vec_zeta[lev]->nGrowVect(),t_new[lev],zeta_bc(),0,*vec_zeta[lev],*vec_msku[lev],*vec_mskv[lev]);
@@ -554,6 +648,7 @@ REMORA::init_zeta_full_domain_from_netcdf ()
     read_zeta_full_domain_from_netcdf(hires_init_level, nc_hires_init_box, region, nc_init_file_hires,
                           NC_zeta_fab[0], cum_ref_ratios[hires_init_level]);
 
+    NCMissingCount missing;
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -564,12 +659,19 @@ REMORA::init_zeta_full_domain_from_netcdf ()
             FArrayBox &zeta_fab  = (*vec_zeta_full_domain[hires_init_level])[mfi];
 
             //
-            // copy_to copies on intersection from the pieces read for this rank, which cover its FABs
+            // The copy is on intersection from the pieces read for this rank, which cover its FABs
             //
 
-            NC_zeta_fab[0].copy_to(zeta_fab, 0,0,1);
+            const NCMissingCount fab_missing =
+                NC_zeta_fab[0].copy_to_zeroing_missing(zeta_fab, mfi.validbox(),
+                                                       (*vec_mskr_full_domain[hires_init_level])[mfi]);
+#ifdef _OPENMP
+#pragma omp critical (remora_init_missing)
+#endif
+            missing += fab_missing;
         } // mf
         } // omp
+    report_missing_values(missing, "zeta", nc_init_file_hires);
 
     // Average down to fill levels below hires_grid_level. Use a special average_down so
     // grow cells get populated by averaged down fine data
@@ -971,7 +1073,8 @@ REMORA::init_bdry_from_netcdf (int lev)
                                                                 bdry_time_name_byvar[ivar],
                                                                 index_types[ivar],
                                                                 phys_bc_need_data[ivar], is_2d[ivar], rx, ry,
-                                                                solverChoice.time_ref, verbose)));
+                                                                solverChoice.time_ref, verbose,
+                                                                &vec_mskr[0])));
         boundary_series[lev][ivar]->Initialize();
         if (solverChoice.tide_type == TideType::netcdf &&
             (ivar == bdy_zeta() || ivar == bdy_ubar() || ivar == bdy_vbar())) {
@@ -1004,6 +1107,9 @@ REMORA::init_bdry_from_netcdf (int lev)
  * @param NC_salt_fab Vector of FArrayBox objects with the REMORA dataset specifying salinity
  * @param NC_xvel_fab Vector of FArrayBox objects with the REMORA dataset specifying x-velocity
  * @param NC_yvel_fab Vector of FArrayBox objects with the REMORA dataset specifying y-velocity
+ * @param mskr_fab  rho-point land mask of the FABs being filled
+ * @param count_box cells of the FABs' valid box, over which missing values are counted
+ * @param missing   per field, in the order above, missing values found; added to
  */
 void
 init_state_from_netcdf (int /*lev*/,
@@ -1012,18 +1118,20 @@ init_state_from_netcdf (int /*lev*/,
                         const Vector<NCLocalFab>& NC_temp_fab,
                         const Vector<NCLocalFab>& NC_salt_fab,
                         const Vector<NCLocalFab>& NC_xvel_fab,
-                        const Vector<NCLocalFab>& NC_yvel_fab)
+                        const Vector<NCLocalFab>& NC_yvel_fab,
+                        const FArrayBox& mskr_fab, const Box& count_box,
+                        NCMissingCount* missing)
 {
     int nboxes = NC_xvel_fab.size();
     for (int idx = 0; idx < nboxes; idx++)
     {
         //
-        // copy_to copies on intersection from the pieces read for this rank, which cover its FABs
+        // The copies are on intersection from the pieces read for this rank, which cover its FABs
         //
-        NC_temp_fab[idx].copy_to(temp_fab);
-        NC_salt_fab[idx].copy_to(salt_fab);
-        NC_xvel_fab[idx].copy_to(x_vel_fab);
-        NC_yvel_fab[idx].copy_to(y_vel_fab);
+        missing[0] += NC_temp_fab[idx].copy_to_zeroing_missing(temp_fab, count_box, mskr_fab);
+        missing[1] += NC_salt_fab[idx].copy_to_zeroing_missing(salt_fab, count_box, mskr_fab);
+        missing[2] += NC_xvel_fab[idx].copy_to_zeroing_missing(x_vel_fab, count_box, mskr_fab);
+        missing[3] += NC_yvel_fab[idx].copy_to_zeroing_missing(y_vel_fab, count_box, mskr_fab);
     } // idx
 }
 
@@ -1032,17 +1140,24 @@ init_state_from_netcdf (int /*lev*/,
  * @param biology_fab FArrayBox object holding the biology components we initialize
  * @param NC_biology_fab Vector of FArrayBox objects with the REMORA dataset specifying
  *                       each biological tracer, one per component per box
+ * @param mskr_fab  rho-point land mask of the FABs being filled
+ * @param count_box cells of the FABs' valid box, over which missing values are counted
+ * @param missing per component, missing values found; added to
  */
 void
 init_biology_state_from_netcdf (int /*lev*/, FArrayBox& biology_fab,
-                                const Vector<Vector<NCLocalFab>>& NC_biology_fab)
+                                const Vector<Vector<NCLocalFab>>& NC_biology_fab,
+                                const FArrayBox& mskr_fab, const Box& count_box,
+                                Vector<NCMissingCount>& missing)
 {
     int nboxes = NC_biology_fab.size();
     for (int idx = 0; idx < nboxes; idx++)
     {
         AMREX_ALWAYS_ASSERT(static_cast<int>(NC_biology_fab[idx].size()) == biology_fab.nComp());
         for (int ibio = 0; ibio < biology_fab.nComp(); ++ibio) {
-            NC_biology_fab[idx][ibio].copy_to(biology_fab, 0, ibio, 1);
+            missing[ibio] += NC_biology_fab[idx][ibio].copy_to_zeroing_missing(biology_fab,
+                                                                                count_box,
+                                                                                mskr_fab, ibio);
         }
     }
 }
@@ -1054,11 +1169,16 @@ init_biology_state_from_netcdf (int /*lev*/, FArrayBox& biology_fab,
  *                      each dye, one per component per box
  * @param scalar_in_file Per box and component, whether the file carried that dye; a dye
  *                       the file omits keeps the zero written before the read
+ * @param mskr_fab  rho-point land mask of the FABs being filled
+ * @param count_box cells of the FABs' valid box, over which missing values are counted
+ * @param missing per component, missing values found; added to
  */
 void
 init_scalar_state_from_netcdf (int /*lev*/, FArrayBox& scalar_fab,
                                const Vector<Vector<NCLocalFab>>& NC_scalar_fab,
-                               const Vector<Vector<int>>& scalar_in_file)
+                               const Vector<Vector<int>>& scalar_in_file,
+                               const FArrayBox& mskr_fab, const Box& count_box,
+                               Vector<NCMissingCount>& missing)
 {
     int nboxes = NC_scalar_fab.size();
     for (int idx = 0; idx < nboxes; idx++)
@@ -1069,7 +1189,9 @@ init_scalar_state_from_netcdf (int /*lev*/, FArrayBox& scalar_fab,
             // A dye the file does not carry has no FAB built for it, so leave the zero
             // that was written before the read.
             if (!scalar_in_file[idx][iscal]) { continue; }
-            NC_scalar_fab[idx][iscal].copy_to(scalar_fab, 0, iscal, 1);
+            missing[iscal] += NC_scalar_fab[idx][iscal].copy_to_zeroing_missing(scalar_fab,
+                                                                                 count_box,
+                                                                                 mskr_fab, iscal);
         }
     }
 }

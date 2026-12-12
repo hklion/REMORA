@@ -855,6 +855,15 @@ public:
     /** \brief Ratio of thermal expansion to saline contraction coefficient (3D), for KPP
      *  double-diffusive mixing */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_alfaobeta;
+    /** \brief Potential density anomaly referenced to the surface [kg/m3 - 1000] (3D), for the
+     *  KPP surface boundary layer */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_pden;
+    /** \brief Depth of the KPP surface boundary layer, as the z coordinate of its base [m]
+     *  (2D, negative) */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_hsbl;
+    /** \brief KPP nonlocal transport of temperature and salinity at w-levels, divided by the
+     *  diffusivity [tracer units/m] (2 components) */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_ghats;
 
     /** \brief Weights for calculating avg1 in 2D advance */
     amrex::Vector<amrex::Real> vec_weight1;
@@ -866,6 +875,11 @@ public:
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_tke;
     /** \brief Turbulent generic length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_gls;
+    /** \brief Single-component views of the two time levels of tke, made with vec_tke so that
+     *  they last as long as it does (see fill_gls_ghosts) */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_tke_slots;
+    /** \brief Single-component views of the two time levels of gls */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_gls_slots;
     /** \brief Vertical mixing turbulent length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Lscale;
     /** \brief Turbulent kinetic energy vertical diffusion coefficient */
@@ -1115,6 +1129,7 @@ public:
                   const amrex::Array4<amrex::Real      >& alpha,
                   const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1129,7 +1144,10 @@ public:
                   const amrex::Array4<amrex::Real      >& rhoA,
                   const amrex::Array4<amrex::Real      >& rhoS,
                   const amrex::Array4<amrex::Real      >& bvf,
+                  const amrex::Array4<amrex::Real      >& alpha,
+                  const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1147,6 +1165,7 @@ public:
                   const amrex::Array4<amrex::Real      >& alpha,
                   const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1184,6 +1203,7 @@ public:
                         const amrex::Array4<amrex::Real const>& Akv,
                         const amrex::Array4<amrex::Real const>& sstr,
                         const amrex::Array4<amrex::Real const>& bstr,
+                        const amrex::Array4<amrex::Real const>& ghats,
                         const amrex::Array4<amrex::Real const>& z_r,
                         const amrex::Array4<amrex::Real const>& pm,
                         const amrex::Array4<amrex::Real const>& pn,
@@ -1501,8 +1521,15 @@ public:
     void set_vmix_background (int lev);
     /** \brief Fill the ghost cells of Akv and Akt */
     void fill_vmix_ghosts (int lev);
-    /** \brief Set vertical mixing coefficients from the KPP interior scheme */
+    /** \brief Set vertical mixing coefficients from the KPP scheme */
     void kpp_vmix (int lev);
+    /** \brief Find the depth of the KPP surface boundary layer */
+    void kpp_surface_layer_depth (int lev);
+    /** \brief Smooth the KPP surface boundary layer depth with a Shapiro filter */
+    void kpp_shapiro_filter (int lev);
+    /** \brief Set the KPP mixing coefficients and nonlocal transport in the surface boundary
+     *  layer */
+    void kpp_surface_layer_mixing (int lev);
     /** \brief Initialize GLS variables */
     void init_gls_vmix (int lev, SolverChoice solver_choice);
     /** \brief Prestep for GLS calculation */
@@ -1519,6 +1546,8 @@ public:
                         amrex::MultiFab* mf_msku, amrex::MultiFab* mf_mskv,
                         const int nstp, const int nnew,
                         const int N, const amrex::Real dt_lev);
+    /** \brief Fill the ghost cells of tke and gls on a fine level from the level above */
+    void fill_gls_ghosts (int lev, amrex::Real time);
 
     /** \brief Convert ru, rv, ru2d or rv2d between the kernels' form and the per-area form */
     void scale_rhs_by_area (int lev, amrex::MultiFab& mf, int dir, bool to_per_area);

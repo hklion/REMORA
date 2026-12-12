@@ -48,6 +48,18 @@ constexpr amrex::Real lmd_tdd3    = amrex::Real(0.54);
 constexpr amrex::Real lmd_sdd1    = amrex::Real(0.15);
 constexpr amrex::Real lmd_sdd2    = amrex::Real(1.85);
 constexpr amrex::Real lmd_sdd3    = amrex::Real(0.85);
+// Surface boundary layer (lmd_skpp.F): critical bulk Richardson number lmd_Ric, ratio lmd_Cv
+// of the interior buoyancy frequency to that at the entrainment depth, ratio lmd_betaT of the
+// entrainment flux to the surface buoyancy flux, surface layer extent lmd_epsilon as a fraction
+// of the boundary layer, Ekman and Monin-Obukhov depth constants lmd_cekman and lmd_cmonob,
+// and nonlocal transport constant lmd_Cstar
+constexpr amrex::Real lmd_Ric     = amrex::Real(0.3);
+constexpr amrex::Real lmd_Cv      = amrex::Real(1.25);
+constexpr amrex::Real lmd_betaT   = amrex::Real(-0.2);
+constexpr amrex::Real lmd_epsilon = amrex::Real(0.1);
+constexpr amrex::Real lmd_cekman  = amrex::Real(0.7);
+constexpr amrex::Real lmd_cmonob  = amrex::Real(1.0);
+constexpr amrex::Real lmd_Cstar   = amrex::Real(10.0);
 
 } // namespace kpp
 
