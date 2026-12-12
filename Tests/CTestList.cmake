@@ -1249,6 +1249,15 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
         add_test_r(${test} "remora_exec" "plt00100")
     endforeach ()
 
+    # In the REMORA-data climatology only salinity differs from the initial state, so
+    # IdealMiniGridClim cannot tell whether temperature or velocity are read. This climatology
+    # differs from the initial state in every field and changes in time; the run must match
+    # its own reference and differ from IdealMiniGridClim's.
+    compose_test_input_from_file(IdealMiniGridClim_varying
+                                 ${IDEALMINIGRID_EXEC_DIR}/inputs_clim_nudg)
+    link_idealminigrid_data(IdealMiniGridClim_varying)
+    add_test_r_differ(IdealMiniGridClim_varying "remora_exec" "plt00100" IdealMiniGridClim)
+
     # Climatology nudging with a refined patch. The coefficient file covers level 0 only and
     # level 1 must take its coefficients from level 0: reading the file on level 1 aborts,
     # because the file does not fit the patch. The run must finish with the patch made.

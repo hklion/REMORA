@@ -19,7 +19,7 @@ PnetCDF builds add two more that assert the structure of the refined grid, read 
 file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`), and three that check NetCDF history
 output (see :ref:`sec:ci-netcdf-output-tests`).
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
-`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add eleven more that read its
+`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add twelve more that read its
 IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
 
 The unit tests include ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``,
@@ -745,6 +745,11 @@ stored reference.
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGridClim               | 10 16 20 | climatology nudging, with the climatology and nudging   |
 |                                 |          | coefficients from files (``inputs_clim_nudg``)          |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealMiniGridClim_varying       | 10 16 20 | climatology nudging toward a file, kept in              |
+|                                 |          | ``Tests/test_files``, whose every field differs from    |
+|                                 |          | the initial state and changes in time; the run must     |
+|                                 |          | also differ from ``IdealMiniGridClim``'s                |
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGridClim_ML            | 10 16 20 | climatology nudging with a refined patch, whose         |
 |                                 |          | nudging coefficients come from level 0; 10 steps, and   |
