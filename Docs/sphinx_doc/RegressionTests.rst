@@ -4,12 +4,12 @@
 Regression Tests
 ================
 
-There are currently 73 regression tests which are run as part of every PR on a range of architectures:
+There are currently 75 regression tests which are run as part of every PR on a range of architectures:
 
 * 22 that compare a plotfile against a stored reference;
-* 6 that compare two runs of the model against each other, or a run against its own initial state, and
+* 7 that compare two runs of the model against each other, or a run against its own initial state, and
   need no reference;
-* 6 that assert values against an external reference;
+* 7 that assert values against an external reference;
 * 10 that assert the structure of the refined grid;
 * 8 that assert how far an integrated quantity drifts over a run;
 * 8 that assert a run reaches a behavior it reports in its log;
@@ -502,6 +502,33 @@ ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every
 with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
 interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
 drivers in this case.
+
+.. _sec:ci-reflux-slope-tests:
+
+Refluxing over sloping bathymetry
+---------------------------------
+
+Where a patch edge crosses sloping bathymetry, the two levels' layers lie at different depths, so the
+advective flux of each layer through the interface differs between the levels even where the
+depth-integrated transports agree. Refluxing therefore sums the coarse correction over each column and
+spreads it uniformly through it, as ROMS's ``correct_tracer_tile`` does. These two lanes run Seamount for
+10 steps with a ratio-3 two-way subcycled patch whose north edge crosses the seamount's flank.
+
++---------------------------------------+----------------------------------------------------------------+
+| Test                                  | What it asserts                                                |
++=======================================+================================================================+
+| Seamount_ML_uniform_salt              | the salinity, uniform and passive (``Scoef = 0``), stays       |
+|                                       |                                                                |
+|                                       | within 1e-5 of its initial value on both levels                |
++---------------------------------------+----------------------------------------------------------------+
+| Seamount_ML_uniform_salt_control      | the same run with ``remora.do_reflux = 0`` gives a different   |
+|                                       |                                                                |
+|                                       | answer, so the first lane exercises the correction             |
++---------------------------------------+----------------------------------------------------------------+
+
+The salinity measures within 1.3e-7 of its initial value, 80 times inside the bound. Uniform salinity is
+also what a run without refluxing keeps exactly, which is why the control is needed: without it, the first
+lane would pass with the correction switched off.
 
 .. _sec:ci-ndtfast-tests:
 

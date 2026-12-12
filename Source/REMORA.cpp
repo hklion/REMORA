@@ -426,6 +426,9 @@ REMORA::update_wvel_before_checkpoint_step (int step, Real cur_time, Real stop_e
  * keep only the last correction whenever lev was itself substepped, and would let the regrid
  * of lev+1 rebuild the register mid-accumulation.
  *
+ * Corresponds to correct_tracer_tile in ROMS nesting.F: the correction is summed over the
+ * column and spread uniformly through it, rather than applied layer by layer.
+ *
  * @param[in] lev            coarse level of the interface
  */
 void
@@ -448,6 +451,7 @@ REMORA::reflux_to (int lev)
     getAdvFluxReg(lev+1)->Reflux(dcons, 0, 0, ncons);
 
     const bool clamp = reflux_clamp;
+    const int N = Geom(lev).Domain().size()[2]-1;
 
 #ifdef _OPENMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
@@ -457,18 +461,37 @@ REMORA::reflux_to (int lev)
         Array4<Real      > const& c  = cons_new[lev]->array(mfi);
         Array4<Real const> const& dc = dcons.const_array(mfi);
         Array4<Real const> const& hz = vec_Hz[lev]->const_array(mfi);
+        Array4<Real const> const& mskr = vec_mskr[lev]->const_array(mfi);
 
-        ParallelFor(mfi.tilebox(), ncons, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n)
+        const Box& bx = mfi.tilebox();
+
+        // Each layer's flux through the interface differs between the levels wherever their
+        // layers lie at different depths, as over sloping bathymetry, even when the column
+        // transports agree. Applied layer by layer, that difference would act as a source in
+        // each layer, and even a uniform tracer would not stay uniform.
+        ParallelFor(makeSlab(bx,2,0), ncons, [=] AMREX_GPU_DEVICE (int i, int j, int, int n)
         {
-            // No thickness is land or dry: leave it rather than divide by zero.
-            if (dc(i,j,k,n) == zero || hz(i,j,k) <= zero) { return; }
+            Real dsum = zero;
+            Real D    = zero;
+            for (int k = 0; k <= N; ++k) {
+                dsum += dc(i,j,k,n);
+                D    += hz(i,j,k);
+            }
+            // A land column takes no correction, as ROMS's rmask factor gives. No thickness is
+            // land or dry: leave it rather than divide by zero.
+            if (mskr(i,j,0) == zero || dsum == zero || D <= zero) { return; }
 
-            c(i,j,k,n) += dc(i,j,k,n) / hz(i,j,k);
+            const Real dcol = dsum / D;
+            for (int k = 0; k <= N; ++k) {
+                c(i,j,k,n) += dcol;
 
-            // Clamping restores the mass the correction removed, so a step that clamps is
-            // not conservative: ROMS's trade, and why it is an option. Zero suits a
-            // concentration, less so temperature in Celsius.
-            if (clamp && c(i,j,k,n) < zero) { c(i,j,k,n) = zero; }
+                // Clamping restores the mass the correction removed, so a step that clamps
+                // is not conservative: ROMS's trade, and why it is an option. Zero suits a
+                // concentration, less so temperature in Celsius. Spread over the column, a
+                // negative correction to a tracer held in a few layers drives the empty layers
+                // negative, and clamping them gives back most of what it removed.
+                if (clamp && c(i,j,k,n) < zero) { c(i,j,k,n) = zero; }
+            }
         });
     }
 }

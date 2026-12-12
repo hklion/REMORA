@@ -537,15 +537,20 @@ Notes
    level-0 time step, which is how the sub-stepped driver is compared against the lockstep one.
 
 -  **remora.do_reflux** (default 1) corrects the coarse tracer with the finer level's
-   accumulated advective flux at their interface. It needs **remora.do_substep** = 1 and
-   **remora.coupling_type** = TwoWay to have any effect.
+   accumulated advective flux at their interface. As in ROMS's ``correct_tracer``, the correction
+   is summed over each coarse column next to the interface and spread uniformly through it; land
+   columns take none. It needs **remora.do_substep** = 1 and **remora.coupling_type** = TwoWay to
+   have any effect.
 
 -  **remora.reflux_clamp** (default 1) stops that correction driving a tracer negative, matching
    what ROMS does in ``correct_tracer_tile``. Set it to 0 to let the correction through unaltered.
    The clamp is not free: it restores exactly the mass the correction removed, so a step that
    clamps is not conservative -- positivity and conservation cannot both hold, and ROMS chooses
    positivity. Note that it clamps every tracer at zero, temperature included, which suits a
-   concentration but not temperature in Celsius.
+   concentration but not temperature in Celsius. Because the correction is spread uniformly through
+   the column, a negative correction to a tracer held in only some layers (a dye in the top layer,
+   say) drives the empty layers negative, and clamping them back to zero gives back most of what the
+   correction removed. ROMS clamps the same way, layer by layer after spreading.
 
 -  The **remora.cf_*** options select how the barotropic state crosses a coarse-fine interface.
    Their defaults reproduce ROMS's ``nesting.F``; measured against the nested ROMS dogbone case
