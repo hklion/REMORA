@@ -30,7 +30,7 @@ NCTimeSeriesBoundary::NCTimeSeriesBoundary (int a_lev, const amrex::Vector<amrex
                                             const amrex::GpuArray<bool, AMREX_SPACEDIM*2>& a_var_need_data,
                                             bool a_is2d, int a_rx, int a_ry, double a_time_ref,
                                             int a_verbose,
-                                            const std::unique_ptr<amrex::MultiFab>* a_mskr)
+                                            const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* a_mskr)
 {
     time_ref = a_time_ref;
     m_lev = a_lev;
@@ -637,7 +637,7 @@ NCMissingCount
 NCTimeSeriesBoundary::zero_missing (amrex::FArrayBox& fab, amrex::Orientation ori,
                                     const NCMissingMarkers& markers) const
 {
-    const amrex::MultiFab* mskr = (m_mskr != nullptr) ? m_mskr->get() : nullptr;
+    const amrex::MultiFab* mskr = (m_mskr != nullptr) ? (*m_mskr)[0].get() : nullptr;
     const amrex::Box strip = fab.box();
     const int sx = strip.ixType().nodeCentered(0) ? 1 : 0;
     const int sy = strip.ixType().nodeCentered(1) ? 1 : 0;

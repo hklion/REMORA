@@ -11,7 +11,7 @@ NCVectorTimeSeries::NCVectorTimeSeries (const Vector<std::string>& file_names,
                                         const std::string& time_name, const Box& domain,
                                         MultiFab* x_model, MultiFab* y_model,
                                         MultiFab* x_rho, MultiFab* y_rho,
-                                        double time_ref, const std::unique_ptr<MultiFab>* mskr,
+                                        double time_ref, const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* mskr,
                                         const LatLonRegridOptions& options,
                                         const MultiFab* lon, const MultiFab* lat)
     : m_file_names(file_names), m_name{x_name, y_name}, m_time_name(time_name),

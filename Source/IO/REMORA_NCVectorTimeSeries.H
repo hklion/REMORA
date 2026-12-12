@@ -37,7 +37,7 @@ public:
      * @param[in] x_rho        level-0 rho-point target of the east component from a lat-lon grid
      * @param[in] y_rho        level-0 rho-point target of the north component
      * @param[in] time_ref     remora.time_ref
-     * @param[in] mskr         level-0 rho-point mask, as NCTimeSeries takes it
+     * @param[in] mskr         REMORA::vec_mskr, as NCTimeSeries takes it
      * @param[in] options      how a lat-lon field is interpolated and rotated (remora.frc_*)
      * @param[in] lon          level-0 rho-point longitude
      * @param[in] lat          level-0 rho-point latitude
@@ -47,7 +47,7 @@ public:
                         const std::string& time_name, const amrex::Box& domain,
                         amrex::MultiFab* x_model, amrex::MultiFab* y_model,
                         amrex::MultiFab* x_rho, amrex::MultiFab* y_rho,
-                        double time_ref, const std::unique_ptr<amrex::MultiFab>* mskr,
+                        double time_ref, const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* mskr,
                         const LatLonRegridOptions& options,
                         const amrex::MultiFab* lon, const amrex::MultiFab* lat);
 
@@ -81,7 +81,7 @@ private:
     amrex::MultiFab* m_model[2];
     amrex::MultiFab* m_rho[2];
     double m_time_ref;
-    const std::unique_ptr<amrex::MultiFab>* m_mskr;
+    const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* m_mskr;
     const LatLonRegridOptions* m_options;
     const amrex::MultiFab* m_lon;
     const amrex::MultiFab* m_lat;
