@@ -458,11 +458,11 @@ under ``remora.check_cf_avgdown`` unless the coarse velocity matches it; the sum
 the fine velocity is nonzero, so reaching it is the assertion. Ratio 5 is the smallest at which that
 stencil reaches more than one fine face either side of the coarse face, so it is the one that tells a
 ratio-dependent stencil from a fixed one. It measures 7e-16 relative, against a tolerance of 1e-12.
-``DogboneAnalytic_MLmask_r5_avgdown`` puts a coast under the patch, with its edges inside fine-face rows
-of the stencil in both directions, so stencils of both x- and y-faces are part land. ROMS's mean is then
-over the wet fine faces alone; REMORA's two passes reproduce it by weighting each normal row by its wet
-count, and the check also covers ubar and vbar here. It measures 4e-16 relative, against a tolerance
-of 1e-12.
+``DogboneAnalytic_MLmask_r5_avgdown`` puts a coast under the patch, its four edges inside coarse cells and
+off the boundaries between stencils, so the rows of fine faces in some x-face and some y-face stencils
+have different numbers of wet faces. ROMS's mean is then over the wet fine faces alone; REMORA's two
+passes reproduce it by weighting each normal row by its wet count, and the check also covers ubar and
+vbar here. It measures 6e-16 relative, against a tolerance of 1e-12.
 
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the
