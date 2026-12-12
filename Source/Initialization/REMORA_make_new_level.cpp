@@ -903,15 +903,18 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
         }
     }
 
-    vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
-    vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
-    for (int n = 0; n < 2; ++n) {
-        vec_tke_slots[lev][n] = std::make_unique<MultiFab>(*vec_tke[lev], amrex::make_alias, n, 1);
-        vec_gls_slots[lev][n] = std::make_unique<MultiFab>(*vec_gls[lev], amrex::make_alias, n, 1);
+    if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
+        vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+        vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+        for (int n = 0; n < 2; ++n) {
+            vec_tke_slots[lev][n] = std::make_unique<MultiFab>(*vec_tke[lev], amrex::make_alias, n, 1);
+            vec_gls_slots[lev][n] = std::make_unique<MultiFab>(*vec_gls[lev], amrex::make_alias, n, 1);
+        }
+        vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+        vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+        vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
     }
-    vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
-    vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
-    vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+
 
     // surface/bottom tracer fluxes for update
     vec_stflx[lev].reset(new MultiFab(ba2d,dm,ncons,IntVect(NGROW,NGROW,0)));
@@ -962,14 +965,16 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
         vec_river_position[lev]->setVal(-1);
     }
 
-    vec_nudg_coeff[BdyVars::u][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[BdyVars::v][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    for (int icomp = 0; icomp < ncons; ++icomp) {
-        vec_nudg_coeff[BdyVars::cons(icomp)][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+    if (needs_nudg_coeff()) {
+        vec_nudg_coeff[BdyVars::u][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[BdyVars::v][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        for (int icomp = 0; icomp < ncons; ++icomp) {
+            vec_nudg_coeff[BdyVars::cons(icomp)][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        }
+        vec_nudg_coeff[bdy_ubar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[bdy_vbar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[bdy_zeta()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
     }
-    vec_nudg_coeff[bdy_ubar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[bdy_vbar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[bdy_zeta()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
 
     set_weights(lev);
 
@@ -987,13 +992,13 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     vec_rvbar[lev]->setVal(zero);
     vec_rzeta[lev]->setVal(zero);
 
-    // Initialize these vars even if we aren't using GLS to
-    // avoid issues on e.g. checkpoint
-    vec_tke[lev]->setVal(solverChoice.gls_Kmin);
-    vec_gls[lev]->setVal(solverChoice.gls_Pmin);
-    vec_Lscale[lev]->setVal(zero);
-    vec_Akk[lev]->setVal(solverChoice.Akk_bak);
-    vec_Akp[lev]->setVal(solverChoice.Akp_bak);
+    if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
+        vec_tke[lev]->setVal(solverChoice.gls_Kmin);
+        vec_gls[lev]->setVal(solverChoice.gls_Pmin);
+        vec_Lscale[lev]->setVal(zero);
+        vec_Akk[lev]->setVal(solverChoice.Akk_bak);
+        vec_Akp[lev]->setVal(solverChoice.Akp_bak);
+    }
 
     vec_stflx[lev]->setVal(zero);
     vec_btflx[lev]->setVal(zero);
