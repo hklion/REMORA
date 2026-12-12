@@ -453,7 +453,7 @@ does, over the fine faces within (ratio - 1)/2 of the coarse face's centre in bo
 under ``remora.check_cf_avgdown`` unless the coarse velocity matches it; the summary is printed only once
 the fine velocity is nonzero, so reaching it is the assertion. Ratio 5 is the smallest at which that
 stencil reaches more than one fine face either side of the coarse face, so it is the one that tells a
-ratio-dependent stencil from a fixed one: 7e-16 relative, against 1.9 for a half-width fixed at 1.
+ratio-dependent stencil from a fixed one. It measures 7e-16 relative, against a tolerance of 1e-12.
 
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the

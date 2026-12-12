@@ -247,6 +247,26 @@ REMORA::init_ref_ratios ()
        cum_ref_ratio[1] *= ref_ratio[lev][1];
        cum_ref_ratios.push_back(cum_ref_ratio);
     }
+
+    // The stencil average-down (smooth_faces_along) reads (ratio-1)/2 fine faces either side
+    // of each one along its normal, so the fields it averages need that many ghost cells:
+    // NGROW for ubar and vbar, NGROW+1 for the 3D velocities and their masks.
+    if (max_level > 0 && cf_avgdown_stencil &&
+        solverChoice.coupling_type == CouplingType::two_way) {
+        const int ngrow = (do_substep && cf_avgdown_bar) ? NGROW : NGROW + 1;
+        const int max_ratio = 2 * ngrow + 1;
+        for (int lev = 0; lev < max_level; ++lev) {
+            for (int d = 0; d < 2; ++d) {
+                if ((ref_ratio[lev][d] - 1) / 2 > ngrow) {
+                    amrex::Abort("remora.cf_avgdown_stencil supports horizontal refinement "
+                                 "ratios up to " + std::to_string(max_ratio) + " with these "
+                                 "settings, but level " + std::to_string(lev) + " has " +
+                                 std::to_string(ref_ratio[lev][d]) + ". Use a smaller ratio, "
+                                 "or remora.cf_avgdown_stencil = 0.");
+                }
+            }
+        }
+    }
 }
 
 void
@@ -3310,6 +3330,8 @@ REMORA::check_cf_avgdown (int crse_lev)
     const IntVect ratio = refRatio(crse_lev);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ratio[0] % 2 == 1 && ratio[1] % 2 == 1,
         "REMORA::check_cf_avgdown: defined only for odd horizontal refinement ratios");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cf_avgdown_stencil,
+        "REMORA::check_cf_avgdown: needs remora.cf_avgdown_stencil");
     const int hx = (ratio[0] - 1) / 2;
     const int hy = (ratio[1] - 1) / 2;
 

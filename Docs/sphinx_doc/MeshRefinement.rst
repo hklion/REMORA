@@ -390,7 +390,8 @@ The free surface and depth-averaged momentum cross a coarse-fine interface the w
 The normal barotropic velocity on the fine side of an interface is set from the parent's
 fast-time-averaged mass flux per unit edge length, so the fine fluxes sum to the coarse one;
 under two-way coupling the fine velocity, depth-averaged and 3D, is averaged back over ROMS's
-ratio-by-ratio stencil with the interface faces themselves left out; and the free surface in the coarse-fine
+stencil (ratio x ratio fine faces at the odd ratios ROMS supports; ``remora.cf_avgdown_stencil``
+gives the largest ratio it allows) with the interface faces themselves left out; and the free surface in the coarse-fine
 ghost band is written to every leapfrog record at the child's own sub-time. Each of these is a
 runtime option, ``remora.cf_*``, listed with its default and its cost under Mesh Refinement and
 (Re)gridding in the Inputs section. The defaults match ROMS and are not exactly volume
