@@ -244,7 +244,9 @@ rather than assumed.
   regime, in the free-convection limit of zero stress, and across the regime boundaries, where the
   profiles are continuous to three figures. It also tests the double-diffusive diffusivities in the
   salt fingering and diffusive convection regimes against their closed forms, and that they are
-  zero outside them. It needs no NetCDF, so it runs in every build.
+  zero outside them. It also tests that the slope of the shape function at the edge of a boundary
+  layer makes the K-profile take the value and slope of the coefficient it matches, under neutral
+  and stable forcing. It needs no NetCDF, so it runs in every build.
 - ``REMORA_Shortwave_test.cpp`` (ctest ``Shortwave``) tests the Jerlov shortwave absorption profile
   in ``REMORA_Shortwave.H``: the coefficients of all nine water types against ROMS's table, and the
   fraction of the surface flux reaching the surface and 10 m against the two-band closed form. It

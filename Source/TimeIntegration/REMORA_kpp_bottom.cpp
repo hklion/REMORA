@@ -244,29 +244,25 @@ REMORA::kpp_bottom_layer_mixing (int lev)
                 ((bfbot > Real(0.0)) ? Real(1.0) : lmd_epsilon) * zbl, bfbot, bf.ustar);
 
             // Shape functions G at the top of the layer and their derivatives, in terms of the
-            // coefficients there. The derivatives are with respect to the height above the
-            // bottom, hence the sign of dK_bl.
-            const Real ustar2 = bf.ustar * bf.ustar;
-            const Real f1 = Real(5.0) * amrex::max(Real(0.0), bfbot) * vonKar
-                          / (ustar2 * ustar2 + eps);
+            // coefficients there and their derivatives with the height above the bottom
             const Real cff = Real(1.0) / (z_w(i,j,kbbl) - z_w(i,j,kbbl-1));
             const Real cff_dn = cff * (hbl - z_w(i,j,kbbl-1));
             const Real cff_up = cff * (z_w(i,j,kbbl) - hbl);
 
             Real K_bl = cff_dn * Akv(i,j,kbbl) + cff_up * Akv(i,j,kbbl-1);
-            Real dK_bl = -cff * (Akv(i,j,kbbl) - Akv(i,j,kbbl-1));
+            Real dKdd = cff * (Akv(i,j,kbbl) - Akv(i,j,kbbl-1));
             const Real Gm1 = K_bl / (zbl * wbl.wm + eps) * m;
-            const Real dGm1dS = amrex::min(Real(0.0), K_bl * f1 - dK_bl / (wbl.wm + eps));
+            const Real dGm1dS = kpp_shape_slope(K_bl, dKdd, wbl.wm, bfbot, bf.ustar);
 
             K_bl = cff_dn * Akt(i,j,kbbl,Temp_comp) + cff_up * Akt(i,j,kbbl-1,Temp_comp);
-            dK_bl = -cff * (Akt(i,j,kbbl,Temp_comp) - Akt(i,j,kbbl-1,Temp_comp));
+            dKdd = cff * (Akt(i,j,kbbl,Temp_comp) - Akt(i,j,kbbl-1,Temp_comp));
             const Real Gt1 = K_bl / (zbl * wbl.ws + eps) * m;
-            const Real dGt1dS = amrex::min(Real(0.0), K_bl * f1 - dK_bl / (wbl.ws + eps));
+            const Real dGt1dS = kpp_shape_slope(K_bl, dKdd, wbl.ws, bfbot, bf.ustar);
 
             K_bl = cff_dn * Akt(i,j,kbbl,Salt_comp) + cff_up * Akt(i,j,kbbl-1,Salt_comp);
-            dK_bl = -cff * (Akt(i,j,kbbl,Salt_comp) - Akt(i,j,kbbl-1,Salt_comp));
+            dKdd = cff * (Akt(i,j,kbbl,Salt_comp) - Akt(i,j,kbbl-1,Salt_comp));
             const Real Gs1 = K_bl / (zbl * wbl.ws + eps) * m;
-            const Real dGs1dS = amrex::min(Real(0.0), K_bl * f1 - dK_bl / (wbl.ws + eps));
+            const Real dGs1dS = kpp_shape_slope(K_bl, dKdd, wbl.ws, bfbot, bf.ustar);
 
             for (int k = 1; k <= N; ++k) {
                 if (z_w(i,j,k) < hbl) {

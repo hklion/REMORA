@@ -227,6 +227,34 @@ kpp_surface_layer_index (int i, int j, int N, amrex::Real hsbl,
     return k;
 }
 
+/**
+ * Derivative dG/dsigma at the edge of a KPP boundary layer (sigma = 1) of the shape function G,
+ * for a K-profile that matches the slope of the coefficient there. sigma is the distance from
+ * the boundary as a fraction of the layer thickness h, and G(1) = K/(h w). Differentiating gives
+ * (dK/dd)/w, where d is the distance from the boundary, plus 5*B*K/ustar^4 under stable forcing,
+ * where w falls with distance. As in ROMS, the result is limited to be nonpositive.
+ * Corresponds to dGm1dS, dGt1dS and dGs1dS in lmd_skpp.F and lmd_bkpp.F, except that ROMS
+ * multiplies the stable term by kappa, and lmd_skpp.F subtracts it; CVMix (cvmix_kpp.F90) adds
+ * it without kappa.
+ *
+ * @param[in   ] K      coefficient at the edge of the layer [m2/s]
+ * @param[in   ] dKdd   derivative of the coefficient with distance from the boundary [m/s]
+ * @param[in   ] w      velocity scale at the edge of the layer [m/s]
+ * @param[in   ] bflux  buoyancy flux at the edge of the layer [m2/s3], positive when stable
+ * @param[in   ] ustar  friction velocity [m/s]
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real
+kpp_shape_slope (amrex::Real K, amrex::Real dKdd, amrex::Real w, amrex::Real bflux,
+                 amrex::Real ustar)
+{
+    using amrex::Real;
+    constexpr Real eps = Real(1.0e-10);
+    const Real ustar2 = ustar * ustar;
+    const Real f1 = Real(5.0) * amrex::max(Real(0.0), bflux) / (ustar2 * ustar2 + eps);
+    return amrex::min(Real(0.0), dKdd / (w + eps) + K * f1);
+}
+
 /** Double-diffusive diffusivities of temperature (nu_ddt) and salinity (nu_dds) [m2/s] */
 struct KPPDoubleDiffusion {
     amrex::Real nu_ddt;

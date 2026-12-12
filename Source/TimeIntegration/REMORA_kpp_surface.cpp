@@ -296,9 +296,6 @@ REMORA::kpp_surface_layer_mixing (int lev)
             // Shape functions G at the base of the layer and their derivatives, in terms of the
             // interior coefficients there, or of neutral bottom boundary layer similarity when
             // the layer reaches the bottom
-            const Real ustar2 = sf.ustar * sf.ustar;
-            const Real f1 = Real(5.0) * amrex::max(Real(0.0), bfsfc) * vonKar
-                          / (ustar2 * ustar2 + eps);
             Real Gm1, Gt1, Gs1, dGm1dS, dGt1dS, dGs1dS;
             if (hbl > z_w(i,j,1)) {
                 const int k = ksbl;
@@ -307,27 +304,29 @@ REMORA::kpp_surface_layer_mixing (int lev)
                 const Real cff_up = cff * (z_w(i,j,k) - hbl);
 
                 Real K_bl = cff_dn * Akv(i,j,k) + cff_up * Akv(i,j,k-1);
-                Real dK_bl = cff * (Akv(i,j,k) - Akv(i,j,k-1));
+                // Derivative with respect to the depth below the surface
+                Real dKdd = -cff * (Akv(i,j,k) - Akv(i,j,k-1));
                 Gm1 = K_bl / (zbl * wbl.wm + eps) * m;
-                dGm1dS = amrex::min(Real(0.0), -dK_bl / (wbl.wm + eps) - K_bl * f1);
+                dGm1dS = kpp_shape_slope(K_bl, dKdd, wbl.wm, bfsfc, sf.ustar);
 
                 K_bl = cff_dn * Akt(i,j,k,Temp_comp) + cff_up * Akt(i,j,k-1,Temp_comp);
-                dK_bl = cff * (Akt(i,j,k,Temp_comp) - Akt(i,j,k-1,Temp_comp));
+                dKdd = -cff * (Akt(i,j,k,Temp_comp) - Akt(i,j,k-1,Temp_comp));
                 Gt1 = K_bl / (zbl * wbl.ws + eps) * m;
-                dGt1dS = amrex::min(Real(0.0), -dK_bl / (wbl.ws + eps) - K_bl * f1);
+                dGt1dS = kpp_shape_slope(K_bl, dKdd, wbl.ws, bfsfc, sf.ustar);
 
                 K_bl = cff_dn * Akt(i,j,k,Salt_comp) + cff_up * Akt(i,j,k-1,Salt_comp);
-                dK_bl = cff * (Akt(i,j,k,Salt_comp) - Akt(i,j,k-1,Salt_comp));
+                dKdd = -cff * (Akt(i,j,k,Salt_comp) - Akt(i,j,k-1,Salt_comp));
                 Gs1 = K_bl / (zbl * wbl.ws + eps) * m;
-                dGs1dS = amrex::min(Real(0.0), -dK_bl / (wbl.ws + eps) - K_bl * f1);
+                dGs1dS = kpp_shape_slope(K_bl, dKdd, wbl.ws, bfsfc, sf.ustar);
             } else {
                 const Real ustarb = kpp_friction_velocity(i, j, bustr, bvstr, mskr);
-                const Real dK_bl = vonKar * ustarb;
-                const Real K_bl = dK_bl * (hbl - z_w(i,j,0));
+                // K grows linearly with the height above the bottom, so it falls with depth
+                const Real dKdd = -vonKar * ustarb;
+                const Real K_bl = vonKar * ustarb * (hbl - z_w(i,j,0));
                 Gm1 = K_bl / (zbl * wbl.wm + eps) * m;
-                dGm1dS = amrex::min(Real(0.0), -dK_bl / (wbl.wm + eps) - K_bl * f1);
+                dGm1dS = kpp_shape_slope(K_bl, dKdd, wbl.wm, bfsfc, sf.ustar);
                 Gt1 = K_bl / (zbl * wbl.ws + eps) * m;
-                dGt1dS = amrex::min(Real(0.0), -dK_bl / (wbl.ws + eps) - K_bl * f1);
+                dGt1dS = kpp_shape_slope(K_bl, dKdd, wbl.ws, bfsfc, sf.ustar);
                 Gs1 = Gt1;
                 dGs1dS = dGt1dS;
             }

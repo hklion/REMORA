@@ -224,11 +224,17 @@ below the surface). Checkpoints store it.
 Differences from ROMS
 ~~~~~~~~~~~~~~~~~~~~~
 
-REMORA fixes two suspected ROMS bugs:
+REMORA fixes three suspected ROMS bugs:
 
 - ROMS gives the nonlocal salinity flux the opposite sign of the temperature flux, so under
   convection it carries the surface salt flux upward. REMORA gives both the sign of Large et al.
   (1994), which carries the flux downward.
+- The cubic shape functions must match the slope of the coefficient at the edge of the layer.
+  Under stable forcing the velocity scale falls with distance from the boundary, which adds
+  :math:`5 \max(B_f(h), 0)\, K / u_*^4` to the slope :math:`\partial G/\partial\sigma` at
+  :math:`\sigma = 1`, as in CVMix. ROMS multiplies this term by :math:`\kappa`, and in the
+  surface layer subtracts it, so its profiles do not match the slope there. REMORA uses the term
+  that matches.
 - ROMS filters :math:`h` in place, so a tile can read a neighbour's already filtered values.
   REMORA filters a copy, so the result does not depend on the tiling.
 
@@ -246,9 +252,5 @@ REMORA also differs from ROMS by design:
 These ROMS details are kept: convection is added after the matching to the interior; the
 w-level just above the base of the surface layer keeps its interior value; the first step starts
 from a surface layer of zero depth and a bottom layer whose top is at :math:`z = 0`; and the
-buoyancy fluxes of the bottom layer use :math:`\alpha` and :math:`\beta` at the surface. In the
-slope of the shape function at the edge of the layer, the stability term
-:math:`5 \kappa \max(B_f(h), 0) K / u_*^4` is subtracted in the surface layer but added in the
-bottom layer. The term depends only on how the velocity scales change with distance from the
-boundary, so the two signs look inconsistent; REMORA keeps both as in ROMS.
+buoyancy fluxes of the bottom layer use :math:`\alpha` and :math:`\beta` at the surface.
 
