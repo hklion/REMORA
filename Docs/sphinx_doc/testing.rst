@@ -34,7 +34,7 @@ To run CTest on GPU, add one of the options: ``REMORA_ENABLE_CUDA``, ``REMORA_EN
 
 While performing a ``cmake -LAH ..`` command will give descriptions of every option for the CMake project. Descriptions of particular options regarding the testing suite are listed below:
 
-**REMORA_ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files
+**REMORA_ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files. The tests that compare plotfiles or check their extrema fail without it, and CMake warns when the tests are enabled with this option off
 
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
@@ -163,7 +163,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_r_selfdiffer``
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
     to *differ* beyond 1e-11. For an option whose point is to change the answer, without a gold file: an
-    option that silently does nothing makes the runs agree.
+    option that silently does nothing makes the runs agree. The test fails if ``fcompare`` has not been
+    built, since a comparison that cannot run does not show a difference.
 
 ``add_test_restart``
     Run an input to the end with a checkpoint partway, restart a second run from the named checkpoint,

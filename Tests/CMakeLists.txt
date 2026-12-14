@@ -5,6 +5,11 @@ else()
     set(FCOMPARE_EXE ${CMAKE_BINARY_DIR}/Submodules/AMReX/Tools/Plotfile/amrex_fcompare CACHE INTERNAL "Path to fcompare executable for regression tests")
     set(FEXTREMA_EXE ${CMAKE_BINARY_DIR}/Submodules/AMReX/Tools/Plotfile/amrex_fextrema CACHE INTERNAL "Path to fextrema executable for regression tests")
 endif()
+if(NOT REMORA_ENABLE_FCOMPARE)
+    message(WARNING "REMORA_ENABLE_FCOMPARE is off, so amrex_fcompare and amrex_fextrema are not built: "
+                    "the tests that compare plotfiles or check their extrema will fail. "
+                    "Configure with -DREMORA_ENABLE_FCOMPARE=ON to run them.")
+endif()
 # Compares a run with dropped boxes (remora.drop_dry_boxes) against a full-layout run, which
 # amrex_fcompare cannot do: their BoxArrays cover different cells.
 add_executable(remora_subset_compare ${CMAKE_CURRENT_SOURCE_DIR}/tools/remora_subset_compare.cpp)
