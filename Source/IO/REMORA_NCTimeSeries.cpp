@@ -120,12 +120,16 @@ std::string regrid_refusal (const LatLonRegridOptions* options,
  * @param[in   ] a_is2d               Whether the variable we're working with is 2D
  * @param[in   ] a_save_interpolated  Whether the interpolated value should be saved internally
  * @param[in   ] a_time_ref           remora.time_ref, the reference date of the model clock
+ * @param[in   ] a_mskr               REMORA::vec_mskr, whose element 0 is the level-0 rho-point
+ *                                    mask, which says where a missing value in the file is
+ *                                    over water
  */
 NCTimeSeries::NCTimeSeries (const amrex::Vector<std::string>& a_file_names, const std::string a_field_name,
                             const std::string a_time_name,
                             const amrex::Box& a_domain,
                             amrex::MultiFab* a_mf_var, bool a_is2d, bool a_save_interpolated,
                             double a_time_ref,
+                            const amrex::Vector<std::unique_ptr<amrex::MultiFab>>* a_mskr,
                             const LatLonRegridOptions* a_regrid_options,
                             const amrex::MultiFab* a_target_lon,
                             const amrex::MultiFab* a_target_lat) {
@@ -140,6 +144,7 @@ NCTimeSeries::NCTimeSeries (const amrex::Vector<std::string>& a_file_names, cons
     is2d = a_is2d;
     save_interpolated = a_save_interpolated;
     time_ref = a_time_ref;
+    mskr = a_mskr;
 }
 
 NCTimeSeries::SourceGridKind
@@ -401,6 +406,9 @@ void NCTimeSeries::Initialize() {
     mf_before = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_after = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_interp_lev0 = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
+    mf_before->setVal(0.0);
+    mf_after->setVal(0.0);
+    mf_interp_lev0->setVal(0.0);
 
     // dummy initialization
     i_time_before = -100;
@@ -454,6 +462,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
             mf_interpolated_lev[lev]->nGrowVect() != mf_lev->nGrowVect()) {
             mf_interpolated_lev[lev] = std::make_unique<amrex::MultiFab>(
                 mf_lev->boxArray(), mf_lev->DistributionMap(), 1, mf_lev->nGrowVect());
+            mf_interpolated_lev[lev]->setVal(0.0);
         }
         mf_to_fill_lev = mf_interpolated_lev[lev].get();
         have_interpolated_lev[lev] = 1;
@@ -553,7 +562,21 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
                                     const amrex::Vector<amrex::IntVect>& ref_ratio)
 {
     if (lev == 0) {
-        amrex::MultiFab::Copy(*mf_to_fill_lev, *mf_interp_lev0, 0, 0, 1, mf_to_fill_lev->nGrowVect());
+        // Only the cells the time interpolation sets: the domain and the ring the file holds
+        // outside a non-nodal edge. The caller's ghost fill sets the cells beyond them.
+        const amrex::Box data_box = lev0_data_box();
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
+#endif
+        for (amrex::MFIter mfi(*mf_to_fill_lev, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+            const amrex::Box bx = mfi.growntilebox() & data_box;
+            amrex::Array4<amrex::Real> dst = mf_to_fill_lev->array(mfi);
+            amrex::Array4<const amrex::Real> src = mf_interp_lev0->const_array(mfi);
+            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+            {
+                dst(i,j,k) = src(i,j,k);
+            });
+        }
         return;
     }
 
@@ -765,6 +788,10 @@ void NCTimeSeries::read_in_at_time (amrex::MultiFab* mf, int itime) {
                                                                amrex::IntVect(1,1,0),
                                                                open_file.get(), false);
 
+    // A missing value becomes zero; one over water stops the run. The land count is printed
+    // for the first record that has one only, since it is usually the same in every record.
+    const amrex::MultiFab mask = nc_mask_on_layout(*mf, mskr ? (*mskr)[0].get() : nullptr);
+    NCMissingCount missing;
 #ifdef _OPENMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -774,8 +801,17 @@ void NCTimeSeries::read_in_at_time (amrex::MultiFab* mf, int itime) {
     {
         // Copy on intersection from the pieces read for this rank, which cover
         // every FAB of mf it owns.
-        NC_fab.copy_to((*mf)[mfi]);
+        const NCMissingCount fab_missing =
+            NC_fab.copy_to_zeroing_missing((*mf)[mfi], amrex::enclosedCells(mfi.validbox()),
+                                           mask[mfi]);
+#ifdef _OPENMP
+#pragma omp critical (remora_nc_series_missing)
+#endif
+        missing += fab_missing;
     } // mf
     } // omp
+    if (report_missing_values(missing, field_name, file_name, !reported_missing) > 0) {
+        reported_missing = true;
+    }
 }
 #endif // REMORA_USE_NETCDF

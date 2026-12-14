@@ -1,4 +1,5 @@
 #include <cmath>
+#include <limits>
 #include <REMORA_DataStruct.H>
 #include <REMORA.H>
 #include <REMORA_prob_common.H>
@@ -14,6 +15,13 @@ void REMORA::set_weights (int /*lev*/) {
     Real wsum, shift, cff;
 
     // ndtfast is the REMORA member, guaranteed positive by ReadParameters.
+
+    // Floor for the weight sums divided by below. With ndtfast > 0 the sums are positive and
+    // far above it, so it changes nothing. Optimized GCC builds (AMReX adds
+    // -fno-trapping-math) also evaluate the divisions for the path where the weight loops run
+    // zero times and the sums are 0, and 0/0 there would stop a run with
+    // amrex.fpe_trap_invalid on.
+    const Real tiny = std::numeric_limits<Real>::min();
 
     //From mod_scalars
     Real Falpha = two;
@@ -83,7 +91,7 @@ void REMORA::set_weights (int /*lev*/) {
             wsum=wsum+weight1[i-1];
             shift=shift+weight1[i-1]*Real(i);
         }
-        scale *= shift/(wsum*Real(ndtfast));
+        scale *= shift/(amrex::max(wsum, tiny)*Real(ndtfast));
     }
 //
 //-----------------------------------------------------------------------
@@ -109,7 +117,7 @@ void REMORA::set_weights (int /*lev*/) {
             wsum=wsum+weight1[i-1];
             shift=shift+Real(i)*weight1[i-1];
         }
-        shift=shift/wsum;
+        shift=shift/amrex::max(wsum, tiny);
         cff=Real(ndtfast)-shift;
         //
         //  Apply advection step using either whole, or fractional shifts.
@@ -162,8 +170,8 @@ void REMORA::set_weights (int /*lev*/) {
         cff=cff+weight2[i-1];
     }
 
-    wsum = one / wsum;
-    cff  = one / cff;
+    wsum = one / amrex::max(wsum, tiny);
+    cff  = one / amrex::max(cff, tiny);
 
     for(int i=1;i<=nfast;i++) {
         weight1[i-1]=wsum*weight1[i-1];

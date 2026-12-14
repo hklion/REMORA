@@ -181,8 +181,11 @@ REMORA::fill_from_bdyfiles (int lev, MultiFab& mf_to_fill, const MultiFab& mf_ma
 
             // Same ivar+icomp mapping as boundary_series above: the BdyVars tracer slots
             // are contiguous from BdyVars::t in cons component order, so this is the
-            // nudging coefficient for cons component icomp rather than temperature's.
-            const Array4<const Real> nudg_coeff_out = vec_nudg_coeff[ivar+icomp][lev]->const_array(mfi);
+            // nudging coefficient for cons component icomp rather than temperature's. Only the
+            // radiation condition with nudging reads it, and only then is it allocated.
+            const auto& nudg_coeff_mf = vec_nudg_coeff[ivar+icomp][lev];
+            const Array4<const Real> nudg_coeff_out = nudg_coeff_mf ? nudg_coeff_mf->const_array(mfi)
+                                                                    : Array4<const Real>{};
 
             //
             // We are inside a loop over components so we do one at a time here

@@ -131,6 +131,14 @@ REMORA::setup_step (int lev, Real time, Real dt_lev)
 
     auto N = Geom(lev).Domain().size()[2]-1; // Number of vertical "levs" aka, NZ
 
+    // The surface alpha and beta, which the bulk fluxes and the KPP surface boundary layer use
+    const bool kpp_surface = solverChoice.vert_mixing_type == VertMixingType::kpp &&
+                             solverChoice.kpp_surface_layer;
+    const bool need_alpha_beta = kpp_surface ||
+                                 (solverChoice.bulk_fluxes &&
+                                  (!running_with_coupling_driver ||
+                                   DriverUsesStateForcing(driver_atmos_forcing_mode)));
+
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -149,17 +157,15 @@ REMORA::setup_step (int lev, Real time, Real dt_lev)
         Array4<Real      > const& rhoA  = mf_rhoA->array(mfi);
         Array4<Real      > const& rhoS  = mf_rhoS->array(mfi);
         Array4<Real      > const& bvf   = mf_bvf->array(mfi);
-        Array4<Real      > const& alpha =    (solverChoice.bulk_fluxes &&
-                                             (!running_with_coupling_driver ||
-                                              DriverUsesStateForcing(driver_atmos_forcing_mode)))
-                                            ? vec_alpha[lev]->array(mfi) : Array4<Real>();
-        Array4<Real      > const& beta  =   (solverChoice.bulk_fluxes &&
-                                             (!running_with_coupling_driver ||
-                                              DriverUsesStateForcing(driver_atmos_forcing_mode)))
-                                            ? vec_beta[lev]->array(mfi)  : Array4<Real>();
+        Array4<Real      > const& alpha = need_alpha_beta ? vec_alpha[lev]->array(mfi)
+                                                          : Array4<Real>();
+        Array4<Real      > const& beta  = need_alpha_beta ? vec_beta[lev]->array(mfi)
+                                                          : Array4<Real>();
 
         Array4<Real      > const& alfaobeta = vec_alfaobeta[lev]
                                             ? vec_alfaobeta[lev]->array(mfi) : Array4<Real>();
+        Array4<Real      > const& pden = vec_pden[lev] ? vec_pden[lev]->array(mfi)
+                                                       : Array4<Real>();
 
         Array4<Real const> const& on_u = vec_metric_u[lev]->const_array(mfi,MetricU::on_u);
         Array4<Real const> const& om_v = vec_metric_v[lev]->const_array(mfi,MetricV::om_v);
@@ -195,7 +201,7 @@ REMORA::setup_step (int lev, Real time, Real dt_lev)
         });
 
         Array4<Real const> const& state_old = S_old.const_array(mfi);
-        rho_eos(gbx2,state_old,rho,rhoA,rhoS,bvf,alpha,beta,alfaobeta,Hz,z_w,z_r,h,mskr,N);
+        rho_eos(gbx2,state_old,rho,rhoA,rhoS,bvf,alpha,beta,alfaobeta,pden,Hz,z_w,z_r,h,mskr,N);
     }
 
     const Real Cdb_min = solverChoice.Cdb_min;

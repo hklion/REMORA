@@ -231,7 +231,7 @@ REMORA::MakeNewLevelFromCoarse (int lev, Real time, const BoxArray& ba,
 
     stretch_transform(lev);
 
-    init_set_vmix(lev);
+    init_set_vmix(lev, true, time);
     set_hmixcoef(lev);
     set_coriolis(lev);
 
@@ -310,6 +310,14 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
 
     MultiFab tmp_ru2d_new(convert(ba2d, IntVect(1,0,0)),dm,2,IntVect(NGROW,NGROW,0));
     MultiFab tmp_rv2d_new(convert(ba2d, IntVect(0,1,0)),dm,2,IntVect(NGROW,NGROW,0));
+
+    // init_stuff replaces the level arrays; retain the old fine turbulence first.
+    Vector<std::unique_ptr<MultiFab>> old_gls;
+    if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
+        for (const auto& field : gls_fields()) {
+            old_gls.push_back(std::move((*field.levels)[lev]));
+        }
+    }
 
     init_masks(lev, ba, dm);
 
@@ -426,7 +434,7 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
 
     stretch_transform(lev);
 
-    init_set_vmix(lev);
+    init_set_vmix(lev, true, time, old_gls);
     set_hmixcoef(lev);
     set_coriolis(lev);
     bool apply_eminusp = false;
@@ -621,6 +629,9 @@ void REMORA::resize_stuff(int lev)
     vec_alpha.resize(lev+1);
     vec_beta.resize(lev+1);
     vec_alfaobeta.resize(lev+1);
+    vec_pden.resize(lev+1);
+    vec_hsbl.resize(lev+1);
+    vec_ghats.resize(lev+1);
 
     vec_DUon.resize(lev+1);
     vec_DVom.resize(lev+1);
@@ -692,6 +703,8 @@ void REMORA::resize_stuff(int lev)
 
     vec_tke.resize(lev+1);
     vec_gls.resize(lev+1);
+    vec_tke_slots.resize(lev+1);
+    vec_gls_slots.resize(lev+1);
     vec_Lscale.resize(lev+1);
     vec_Akk.resize(lev+1);
     vec_Akp.resize(lev+1);
@@ -874,12 +887,34 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_ddmix) {
         vec_alfaobeta[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
     }
+    if (solverChoice.vert_mixing_type == VertMixingType::kpp && solverChoice.kpp_surface_layer) {
+        vec_pden[lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW,NGROW,0)));
+        // As in ROMS, the first step starts from a boundary layer of zero depth
+        vec_hsbl[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        vec_hsbl[lev]->setVal(zero);
+        // The bulk fluxes allocate the surface alpha and beta when they are on
+        if (!solverChoice.bulk_fluxes && !solverChoice.atm2ocn_flux_mode) {
+            vec_alpha[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+            vec_beta[lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW,NGROW,0)));
+        }
+        if (solverChoice.kpp_nonlocal) {
+            vec_ghats[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,NAT,IntVect(0,0,0)));
+            vec_ghats[lev]->setVal(zero);
+        }
+    }
 
-    vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
-    vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
-    vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
-    vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
-    vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+    if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
+        vec_tke[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+        vec_gls[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,3,IntVect(NGROW,NGROW,0)));
+        for (int n = 0; n < 2; ++n) {
+            vec_tke_slots[lev][n] = std::make_unique<MultiFab>(*vec_tke[lev], amrex::make_alias, n, 1);
+            vec_gls_slots[lev][n] = std::make_unique<MultiFab>(*vec_gls[lev], amrex::make_alias, n, 1);
+        }
+        vec_Lscale[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+        vec_Akk[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+        vec_Akp[lev].reset(new MultiFab(convert(ba,IntVect(0,0,1)),dm,1,IntVect(NGROW,NGROW,0)));
+    }
+
 
     // surface/bottom tracer fluxes for update
     vec_stflx[lev].reset(new MultiFab(ba2d,dm,ncons,IntVect(NGROW,NGROW,0)));
@@ -930,14 +965,16 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
         vec_river_position[lev]->setVal(-1);
     }
 
-    vec_nudg_coeff[BdyVars::u][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[BdyVars::v][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    for (int icomp = 0; icomp < ncons; ++icomp) {
-        vec_nudg_coeff[BdyVars::cons(icomp)][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+    if (needs_nudg_coeff()) {
+        vec_nudg_coeff[BdyVars::u][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[BdyVars::v][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        for (int icomp = 0; icomp < ncons; ++icomp) {
+            vec_nudg_coeff[BdyVars::cons(icomp)][lev].reset(new MultiFab(ba,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        }
+        vec_nudg_coeff[bdy_ubar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[bdy_vbar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
+        vec_nudg_coeff[bdy_zeta()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
     }
-    vec_nudg_coeff[bdy_ubar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[bdy_vbar()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
-    vec_nudg_coeff[bdy_zeta()][lev].reset(new MultiFab(ba2d,dm,1,IntVect(NGROW+1,NGROW+1,0)));
 
     set_weights(lev);
 
@@ -955,13 +992,13 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     vec_rvbar[lev]->setVal(zero);
     vec_rzeta[lev]->setVal(zero);
 
-    // Initialize these vars even if we aren't using GLS to
-    // avoid issues on e.g. checkpoint
-    vec_tke[lev]->setVal(solverChoice.gls_Kmin);
-    vec_gls[lev]->setVal(solverChoice.gls_Pmin);
-    vec_Lscale[lev]->setVal(zero);
-    vec_Akk[lev]->setVal(solverChoice.Akk_bak);
-    vec_Akp[lev]->setVal(solverChoice.Akp_bak);
+    if (solverChoice.vert_mixing_type == VertMixingType::GLS) {
+        vec_tke[lev]->setVal(solverChoice.gls_Kmin);
+        vec_gls[lev]->setVal(solverChoice.gls_Pmin);
+        vec_Lscale[lev]->setVal(zero);
+        vec_Akk[lev]->setVal(solverChoice.Akk_bak);
+        vec_Akp[lev]->setVal(solverChoice.Akp_bak);
+    }
 
     vec_stflx[lev]->setVal(zero);
     vec_btflx[lev]->setVal(zero);
@@ -1211,10 +1248,16 @@ REMORA::set_derived_metrics (int lev)
 }
 
 /**
+ * Analytic-grid coordinates from the metrics, as in ROMS ana_grid (x_rho = (i+1/2)/pm, x_psi =
+ * i/pm, ...), offset by geometry.prob_lo so that they agree with the analytic problems, which
+ * place cell i at prob_lo + (i+1/2)*dx.
+ *
  * @param[in   ]lev   level to operate on
  */
 void
 REMORA::set_grid_coords_from_grid_scale (int lev) {
+    const Real xlo = geom[lev].ProbLo(0);
+    const Real ylo = geom[lev].ProbLo(1);
     for ( MFIter mfi(*vec_xr[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi )
     {
         Array4<const Real> const& pm = vec_pm[lev]->const_array(mfi);
@@ -1231,36 +1274,37 @@ REMORA::set_grid_coords_from_grid_scale (int lev) {
         Box bx = mfi.growntilebox(IntVect(NGROW,NGROW,0));
         ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xr(i,j,0) = (i + Real(0.5)) / pm(i,j,0);
-            yr(i,j,0) = (j + Real(0.5)) / pn(i,j,0);
+            xr(i,j,0) = xlo + (i + Real(0.5)) / pm(i,j,0);
+            yr(i,j,0) = ylo + (j + Real(0.5)) / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(1,0,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xu(i,j,0) = i / pm(i,j,0);
-            yu(i,j,0) = (j + Real(0.5)) / pn(i,j,0);
+            xu(i,j,0) = xlo + i / pm(i,j,0);
+            yu(i,j,0) = ylo + (j + Real(0.5)) / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(0,1,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xv(i,j,0) = (i + Real(0.5)) / pm(i,j,0);
-            yv(i,j,0) = j / pn(i,j,0);
+            xv(i,j,0) = xlo + (i + Real(0.5)) / pm(i,j,0);
+            yv(i,j,0) = ylo + j / pn(i,j,0);
         });
 
         ParallelFor(mfi.tilebox(IntVect(1,1,0),IntVect(NGROW,NGROW,0)), [=] AMREX_GPU_DEVICE (int i, int j, int)
         {
-            xp(i,j,0) = i / pm(i,j,0);
-            yp(i,j,0) = j / pn(i,j,0);
+            xp(i,j,0) = xlo + i / pm(i,j,0);
+            yp(i,j,0) = ylo + j / pn(i,j,0);
         });
     }
 }
 
 /**
  * Set a level's x/y coordinates at rho, u, v and psi points wherever they are not read from a
- * grid file. An analytic grid uses (i+1/2)/pm and the like on every level, as ROMS ana_grid
- * does and as the analytic problems ported from it expect. On a NetCDF grid, a level 0 built
- * from a high-resolution file sums the cell widths from its south-west corner, and a refined
- * level interpolates its parent, so every level agrees with the level-0 coordinates.
+ * grid file. An analytic grid uses prob_lo + (i+1/2)/pm and the like on every level, as ROMS
+ * ana_grid does apart from the origin, and as the analytic problems ported from it expect. On a
+ * NetCDF grid, a level 0 built from a high-resolution file sums the cell widths from its
+ * south-west corner, and a refined level interpolates its parent, so every level agrees with
+ * the level-0 coordinates.
  *
  * @param[in   ] lev   level to operate on
  */
@@ -1541,5 +1585,76 @@ REMORA::fill_3d_masks (int lev)
         {
             mskr3d(i,j,k) = mskr(i,j,0);
         });
+    }
+}
+
+/** Describe each GLS field's boundary conditions and history slots. */
+Vector<REMORA::GLSField>
+REMORA::gls_fields ()
+{
+    return {{&vec_tke,    tke_bc(),  true},
+            {&vec_gls,    tke_bc(),  true},
+            {&vec_Lscale, -1,        false},
+            {&vec_Akv,    -1,        false},
+            {&vec_Akt,    zvel_bc(), false},
+            {&vec_Akk,    -1,        false},
+            {&vec_Akp,    -1,        false}};
+}
+
+/**
+ * Carry GLS state through a level creation or remake without restarting the closure.
+ *
+ * @param[in   ] lev       fine level being filled
+ * @param[in   ] time      regrid time
+ * @param[in   ] old_fine  retained fine fields, or an empty vector for a new level
+ */
+void
+REMORA::remap_gls_state (int lev, Real time,
+                        const Vector<std::unique_ptr<MultiFab>>& old_fine)
+{
+    // The transfer without boundary conditions leaves ghosts beyond physical walls untouched.
+    init_gls_vmix(lev, solverChoice);
+
+    const int coarse_latest = istep[lev-1] % 2;
+    int field_index = 0;
+    for (const auto& field : gls_fields()) {
+        auto& dst = *(*field.levels)[lev];
+        auto& coarse = *(*field.levels)[lev-1];
+        const MultiFab* retained_fine = old_fine.empty() ? nullptr : old_fine[field_index].get();
+        ++field_index;
+
+        // The predictor step rebuilds only interior w levels. Its surface and bottom
+        // values enter vertical advection, so transfer the predictor component too.
+        const int ncomp = dst.nComp();
+        for (int comp = 0; comp < ncomp; ++comp) {
+            const int coarse_comp = field.has_history && comp < 2 ? coarse_latest : comp;
+            MultiFab crse_alias(coarse, make_alias, coarse_comp, 1);
+            MultiFab dst_alias(dst, make_alias, comp, 1);
+            const bool apply_bcs = field.bccomp >= 0;
+            const int bccomp = apply_bcs ? field.bccomp : zvel_bc();
+            if (retained_fine) {
+                MultiFab fine_alias(*retained_fine, make_alias, comp, 1);
+                Vector<MultiFab*> sources(lev+1, nullptr);
+                sources[lev-1] = &crse_alias;
+                sources[lev] = &fine_alias;
+                if (apply_bcs) {
+                    FillPatch(lev, time, dst_alias, sources, bccomp,
+                              BdyVars::null, 0, true, false);
+                } else {
+                    FillPatchNoBC(lev, time, dst_alias, sources, BdyVars::null, 0, true, false);
+                }
+            } else if (apply_bcs) {
+                FillCoarsePatch(lev, time, &dst_alias, &crse_alias, bccomp,
+                                BdyVars::null, 0, false);
+            } else {
+                MultiFab crse_scratch;
+                const MultiFab& src = coarse_for_interp(lev-1, crse_alias, crse_scratch);
+                amrex::InterpFromCoarseLevel(dst_alias, dst_alias.nGrowVect(), IntVect(0),
+                    src, 0, 0, 1, geom[lev-1], geom[lev], refRatio(lev-1),
+                    &face_cons_linear_interp, domain_bcs_type, bccomp);
+                // Nodal interpolation can leave seam ghosts different from their images.
+                dst_alias.FillBoundary(geom[lev].periodicity());
+            }
+        }
     }
 }

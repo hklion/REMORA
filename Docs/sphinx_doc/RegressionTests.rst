@@ -4,26 +4,37 @@
 Regression Tests
 ================
 
-There are currently 73 regression tests which are run as part of every PR on a range of architectures:
+CTest registers 147 tests labelled ``regression`` in a build without PnetCDF.
 
-* 22 that compare a plotfile against a stored reference;
-* 6 that compare two runs of the model against each other, or a run against its own initial state, and
-  need no reference;
-* 6 that assert values against an external reference;
-* 10 that assert the structure of the refined grid;
-* 8 that assert how far an integrated quantity drifts over a run;
-* 8 that assert a run reaches a behavior it reports in its log;
-* 13 that assert a misconfigured input fails for the stated reason.
+* 24 compare a plotfile against a stored reference.
+* 48 compare model outputs across runs, including layout, option, and restart checks.
+* 8 check field extrema against reference values.
+* 10 check the structure of the refined grid.
+* 8 check how far an integrated quantity drifts during a run.
+* 14 check whether the run log contains a specified message.
+* 23 check that a misconfigured input fails for the stated reason.
+* 10 run cases with built-in assertions, and 1 checks that a run writes a plotfile.
+* 1 checks GLS flux and stability arithmetic.
 
-PnetCDF builds add two more that assert the structure of the refined grid, read from a NetCDF grid
-file's ``refinement`` variable (see :ref:`sec:ci-tagging-tests`).
+The GLS correction checks additionally test upstream fluxes, thickness-weighted
+advection floors, implicit-solve floors, and the stability limiter against independent
+reference calculations. A Seamount case checks tile independence, and moving-patch
+cases check adaptive restart in lockstep and subcycling; see :ref:`gls-closure-tests`.
+
+PnetCDF builds register 160 regression tests. They add two cases that read the
+refinement grid from NetCDF (see :ref:`sec:ci-tagging-tests`) and a boundary-nudging
+check. They run seven tidal boundary tests in place of the check for the error
+raised when PnetCDF support is unavailable. Three tests check NetCDF history
+output (see :ref:`sec:ci-netcdf-output-tests`).
+
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
-`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add ten more that read its
+`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add twelve more that read its
 IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
 
 The unit tests include ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``,
-``KPP``, ``Shortwave``, ``BiologyInterface`` and ``TideMath``. PnetCDF builds additionally
-register ``NCFormats`` and ``TidalBoundaryReader``.
+``KPP``, ``Shortwave``, ``BiologyInterface``, ``TideMath`` and ``GLS_math``.
+``GLS_math`` also carries the ``regression`` label. PnetCDF builds additionally
+register ``NCFormats`` with both labels and ``TidalBoundaryReader`` as a unit test.
 The PnetCDF PR workflow runs both regression and unit tests; the other PR workflows select
 regression tests. These CMake builds use AMReX from the submodule. See :ref:`Testing` for
 local test commands and the assertions each test uses. Model regression tests use two MPI ranks
@@ -39,6 +50,39 @@ Results from the nightly GPU tests can be found here: `GPU tests`_
 .. _`CPU tests`: https://ccse.lbl.gov/pub/RegressionTesting1/REMORA
 
 .. _`GPU tests`: https://ccse.lbl.gov/pub/GpuRegressionTesting/REMORA
+
+GLS benchmark updates
+~~~~~~~~~~~~~~~~~~~~~
+
+The corrected GLS equations change the answers for cases that use GLS vertical
+mixing. The CI references are ``BoundaryLayer``, ``Channel_Test``,
+``Channel_Test_ML_seam`` and ``Upwelling_GLS``. Regenerate them with the same input
+decks and output step; compare runs with different MPI layouts before replacing
+references. The independent closure checks in :ref:`gls-closure-tests` establish
+the equations separately from these snapshots.
+
+Each dated nightly results directory publishes ``REMORA-tests.ini``. Test detail
+pages publish the actual input, auxiliary NetCDF files, command, source hashes and
+comparison command. For example, the `CPU configuration from 2026-11-19
+<https://ccse.lbl.gov/pub/RegressionTesting1/REMORA/2026-11-19/REMORA-tests.ini>`_
+and `GPU configuration from 2026-11-19
+<https://ccse.lbl.gov/pub/GpuRegressionTesting/REMORA/2026-11-19/REMORA-tests.ini>`_
+identify these benchmark roots on the test machines:
+
+- CPU: ``/scratch/AMReX_RegTesting/rt-REMORA/REMORA-benchmarks``.
+- GPU: ``/home/regtester/RegTesting/rt-REMORA/REMORA-GPU-benchmarks``.
+
+Refresh the BoundaryLayer, ChannelTest, Upwelling_GLS (including Canuto A/B), and
+BioToy families, including their restart and layout variants. BioToy explicitly
+disables the cap in its base input; its ``GLSLengthCap`` variant enables it.
+IdealRivGrid's published input uses analytic mixing, so it only needs a GLS
+benchmark update if GLS is enabled. CoupleToERF enables GLS in its ocean input but
+is absent from these nightly configurations; its coupled benchmarks are separate.
+
+Benchmark replacement runs on each test machine with its compiler, AMReX revision
+and CPU/GPU configuration. Locally generated outputs are candidates for review,
+not replacements for the other architecture's benchmarks. When copying a nightly
+configuration for local validation, change its paths and disable email delivery.
 
 Continuous Integration (CI) Tests
 ---------------------------------
@@ -416,6 +460,14 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 |                                 |          |                                                         |
 |                                 |          | does not hold trivially                                 |
 +---------------------------------+----------+---------------------------------------------------------+
+| Seamount_ML_r5_avgdown          | 49 48 13 | the fine-to-coarse velocity average is ROMS's mean over |
+|                                 |          |                                                         |
+|                                 |          | 5 x 5 fine faces at ratio 5                             |
++---------------------------------+----------+---------------------------------------------------------+
+| DogboneAnalytic_MLmask_r5\_     | 42 15 16 | the same, ubar and vbar included, with land under part  |
+| avgdown                         |          |                                                         |
+|                                 |          | of the stencil: the mean is over the wet faces only     |
++---------------------------------+----------+---------------------------------------------------------+
 | BoundaryLayer_ML_plot_z         | 39 4 30  | the node positions a viewer rebuilds from the plotfile  |
 |                                 |          |                                                         |
 |                                 |          | reproduce ``z_phys_nd`` on every level                  |
@@ -442,6 +494,18 @@ check runs under ``remora.check_cf_metrics`` and aborts past ``remora.check_cf_t
 printed summary is the assertion. It measures 0 at ratio 2 and 1.4e-16 at ratio 3; every other
 multi-level case has uniform ``pm`` and ``pn``, which is why the BoundaryLayer lane is needed. It is not
 guaranteed on the NetCDF grid path, where a finer level's metrics are interpolated from the parent's.
+
+``Seamount_ML_r5_avgdown`` recomputes each fine-to-coarse velocity average the way ROMS's ``fine2coarse``
+does, over the fine faces within (ratio - 1)/2 of the coarse face's centre in both directions, and aborts
+under ``remora.check_cf_avgdown`` unless the coarse velocity matches it; the summary is printed only once
+the fine velocity is nonzero, so reaching it is the assertion. Ratio 5 is the smallest at which that
+stencil reaches more than one fine face either side of the coarse face, so it is the one that tells a
+ratio-dependent stencil from a fixed one. It measures 7e-16 relative, against a tolerance of 1e-12.
+``DogboneAnalytic_MLmask_r5_avgdown`` puts a coast under the patch, its four edges inside coarse cells and
+off the boundaries between stencils, so the rows of fine faces in some x-face and some y-face stencils
+have different numbers of wet faces. ROMS's mean is then over the wet fine faces alone; REMORA's two
+passes reproduce it by weighting each normal row by its wet count, and the check also covers ubar and
+vbar here. It measures 6e-16 relative, against a tolerance of 1e-12.
 
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the
@@ -501,6 +565,33 @@ ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every
 with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
 interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
 drivers in this case.
+
+.. _sec:ci-reflux-slope-tests:
+
+Refluxing over sloping bathymetry
+---------------------------------
+
+Where a patch edge crosses sloping bathymetry, the two levels' layers lie at different depths, so the
+advective flux of each layer through the interface differs between the levels even where the
+depth-integrated transports agree. Refluxing therefore sums the coarse correction over each column and
+spreads it uniformly through it, as ROMS's ``correct_tracer_tile`` does. These two lanes run Seamount for
+10 steps with a ratio-3 two-way subcycled patch whose north edge crosses the seamount's flank.
+
++---------------------------------------+----------------------------------------------------------------+
+| Test                                  | What it asserts                                                |
++=======================================+================================================================+
+| Seamount_ML_uniform_salt              | the salinity, uniform and passive (``Scoef = 0``), stays       |
+|                                       |                                                                |
+|                                       | within 1e-5 of its initial value on both levels                |
++---------------------------------------+----------------------------------------------------------------+
+| Seamount_ML_uniform_salt_control      | the same run with ``remora.do_reflux = 0`` gives a different   |
+|                                       |                                                                |
+|                                       | answer, so the first lane exercises the correction             |
++---------------------------------------+----------------------------------------------------------------+
+
+The salinity measures within 1.3e-7 of its initial value, 80 times inside the bound. Uniform salinity is
+also what a run without refluxing keeps exactly, which is why the control is needed: without it, the first
+lane would pass with the correction switched off.
 
 .. _sec:ci-ndtfast-tests:
 
@@ -688,8 +779,9 @@ These tests read the grid, initial state, boundary data, wind forcing and climat
 NetCDF files in REMORA-data's ``IdealMiniGrid`` directory. They are registered only in PnetCDF
 builds whose ``REMORA_DATA_DIR`` holds that directory; the PnetCDF PR workflow makes a sparse
 clone of it. Each test is an input from ``Exec/IdealMiniGrid`` with the additions in its test
-directory, and runs 100 steps, as in the nightly suite. All but ``IdealMiniGrid_restart`` compare
-the final plotfile against a stored reference.
+directory, and runs 100 steps, as in the nightly suite, unless the table says otherwise. All but
+``IdealMiniGrid_restart`` and ``IdealMiniGridClim_ML`` compare the final plotfile against a
+stored reference.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | n_cell   | Covers                                                  |
@@ -717,9 +809,43 @@ the final plotfile against a stored reference.
 | IdealMiniGridClim               | 10 16 20 | climatology nudging, with the climatology and nudging   |
 |                                 |          | coefficients from files (``inputs_clim_nudg``)          |
 +---------------------------------+----------+---------------------------------------------------------+
+| IdealMiniGridClim_varying       | 10 16 20 | climatology nudging toward a file, kept in              |
+|                                 |          | ``Tests/test_files``, whose every field differs from    |
+|                                 |          | the initial state and changes in time; the run must     |
+|                                 |          | also differ from ``IdealMiniGridClim``'s                |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealMiniGridClim_ML            | 10 16 20 | climatology nudging with a refined patch, whose         |
+|                                 |          | nudging coefficients come from level 0; 10 steps, and   |
+|                                 |          | level 1 must cover 2560 cells                           |
++---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGrid_synth_hires       | 10 10 4  | grid and initial state read on level 1 and averaged     |
 |                                 |          | down (``inputs_synth_hires``)                           |
 +---------------------------------+----------+---------------------------------------------------------+
+
+.. _sec:ci-netcdf-output-tests:
+
+NetCDF output tests
+-------------------
+
+These write the masked ``DogboneAnalytic_maskring`` case as a NetCDF history file
+(``remora.plotfile_type = netcdf``) with three records, at steps 0, 5 and 10, and compare history
+files with PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build where CMake
+finds ``ncmpidiff``, and need no REMORA-data files.
+
++------------------------------------+----------+------------------------------------------------------+
+| Test                               | nx ny nz | What it asserts                                      |
++====================================+==========+======================================================+
+| DogboneAnalytic_nc_history         | 42 15 16 | the history file matches a stored reference to 1e-11 |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_mgs8    | 42 15 16 | 12 boxes write the same file as 2: each box writes   |
+|                                    |          | its part of the file in the right place, and points  |
+|                                    |          | on a face between boxes once                         |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_history_restart | 42 15 16 | a run restarted from its step-5 checkpoint continues |
+|                                    |          | the history file at the right record and ends with   |
+|                                    |          | the continuous run's file                            |
++------------------------------------+----------+------------------------------------------------------+
+
 
 .. _sec:ci-relative-wind-tests:
 
@@ -795,8 +921,10 @@ the gustiness gives it and takes the direction of whatever round-off remains.
 KPP vertical mixing tests
 -------------------------
 
-These cover the interior mixing of **remora.vertical_mixing_type = kpp**. The comparisons run
-the case twice, with an option on and off, and need no reference file.
+These cover **remora.vertical_mixing_type = kpp**. The comparisons run the case twice, with an
+option on and off, and need no reference file. Upwelling_KPP_convection and the tests of the
+Richardson number averages turn the surface boundary layer off, since in BoundaryLayer it
+replaces the interior coefficients wherever the shear mixes.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
@@ -829,6 +957,30 @@ the case twice, with an option on and off, and need no reference file.
 |                                 |          |                                                         |
 |                                 |          | answer as one tile per box, bitwise                     |
 +---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_surface_layer | 39 4 30  | the surface boundary layer changes the answer           |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_nonlocal      | 39 4 30  | under surface cooling (``air_temperature = 5``), the    |
+|                                 |          |                                                         |
+|                                 |          | nonlocal transport changes the answer                   |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_shapiro       | 39 4 30  | the Shapiro filter of the surface layer depth changes   |
+|                                 |          |                                                         |
+|                                 |          | the answer                                              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | with the Shapiro filter on, small tiles give the same   |
+| shapiro_tiled                   |          |                                                         |
+|                                 |          | answer as one tile per box, bitwise                     |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP_restart       | 39 4 30  | under surface cooling, a run restarted from step 5      |
+|                                 |          |                                                         |
+|                                 |          | matches the continuous run at step 10, bitwise, so the  |
+|                                 |          |                                                         |
+|                                 |          | checkpoint carries the surface layer depth              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_KPP\_             | 39 4 30  | the nonlocal transport requested without the surface    |
+| nonlocal_abort                  |          |                                                         |
+|                                 |          | boundary layer is rejected                              |
++---------------------------------+----------+---------------------------------------------------------+
 | Upwelling_KPP_ri\_              | 41 80 16 | an average of the Richardson number requested with      |
 | smoothing_abort                 |          |                                                         |
 |                                 |          | the spline shear is rejected                            |
@@ -845,7 +997,8 @@ Grid input tests
 ----------------
 
 These check that grid, Coriolis and domain inputs which would otherwise run with wrong or
-misleading values are rejected or reported.
+misleading values are rejected or reported, and that an analytic grid is placed where the
+domain says.
 
 
 +---------------------------------+----------+---------------------------------------------------------+
@@ -860,6 +1013,14 @@ misleading values are rejected or reported.
 | Seamount_deep_bathymetry        | 49 48 13 | bathymetry deeper than ``prob_lo`` z (5000 m against    |
 |                                 |          |                                                         |
 |                                 |          | 4000 m) runs and is reported                            |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_prob_lo_coords    | 39 4 30  | on a uniform analytic grid starting 50 km offshore      |
+|                                 |          |                                                         |
+|                                 |          | (``prob_lo`` x = 50000), ``x_rho`` starts at            |
+|                                 |          |                                                         |
+|                                 |          | ``prob_lo``: the initial volume of the bathymetry, a    |
+|                                 |          |                                                         |
+|                                 |          | function of ``x_rho``, matches the closed form          |
 +---------------------------------+----------+---------------------------------------------------------+
 
 Plotfile variable tests

@@ -4,11 +4,11 @@
 using namespace amrex;
 
 /**
- * Vertical viscosity Akv and diffusivities Akt of the KPP scheme of Large et al. (1994) in the
- * ocean interior: shear instability, internal wave breaking, double diffusion and convection,
- * at the interior w-levels from the old-time velocity and tracers. Corresponds to
- * lmd_vmix_tile and lmd_finish_tile in lmd_vmix.F, without the surface and bottom boundary
- * layers.
+ * Vertical viscosity Akv and diffusivities Akt of the KPP scheme of Large et al. (1994), at
+ * the interior w-levels from the old-time velocity and tracers: shear instability, internal
+ * wave breaking and double diffusion in the ocean interior, then the surface boundary layer,
+ * then convection on top of both. Corresponds to lmd_vmix.F (lmd_vmix_tile and
+ * lmd_finish_tile) and lmd_skpp.F, without the bottom boundary layer.
  *
  * @param[in   ] lev  level to operate on
  */
@@ -52,7 +52,8 @@ REMORA::kpp_vmix (int lev)
 
         const Box bx = mfi.tilebox();
         const Box bx2d = makeSlab(bx, 2, 0);
-        // The interior w-levels; the coefficients at the bottom (0) and surface (N+1) are not set
+        // The interior w-levels; the coefficients at the bottom (0) and surface (N+1) are zeroed
+        // below
         const Box wbx(IntVect(bx.smallEnd(0), bx.smallEnd(1), 1),
                       IntVect(bx.bigEnd(0), bx.bigEnd(1), N));
 
@@ -184,20 +185,60 @@ REMORA::kpp_vmix (int lev)
                 akt_salt += dd.nu_dds;
             }
 
-            if (convec) {
-                const Real b = amrex::max(bvf(i,j,k), Real(lmd_bvfcon));
-                const Real r = amrex::min(Real(1.0), (lmd_bvfcon - b) / lmd_bvfcon);
-                const Real f = Real(1.0) - r * r;
-                const Real nu_sxc = f * f * f;
-                akv += lmd_nu0c * nu_sxc;
-                akt_temp += lmd_nu0c * nu_sxc;
-                akt_salt += lmd_nu0c * nu_sxc;
-            }
-
             Akv(i,j,k) = akv;
             Akt(i,j,k,Temp_comp) = akt_temp;
             Akt(i,j,k,Salt_comp) = akt_salt;
         });
+
+        // As in ROMS, the coefficients at the bottom and the surface are zero. The vertical
+        // solves do not use them, but the surface boundary layer can read the surface one.
+        ParallelFor(bx2d, [=] AMREX_GPU_DEVICE (int i, int j, int)
+        {
+            Akv(i,j,0) = Real(0.0);
+            Akv(i,j,N+1) = Real(0.0);
+            for (int n = 0; n < NAT; ++n) {
+                Akt(i,j,0,n) = Real(0.0);
+                Akt(i,j,N+1,n) = Real(0.0);
+            }
+        });
+    }
+
+    if (solverChoice.kpp_surface_layer) {
+        kpp_surface_layer_depth(lev);
+        if (solverChoice.kpp_shapiro) {
+            kpp_shapiro_filter(lev);
+        }
+        kpp_surface_layer_mixing(lev);
+    }
+
+    if (convec) {
+        // Convection where the column is statically unstable, added after the boundary
+        // layer, as in ROMS lmd_finish_tile
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(*cons_old[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi)
+        {
+            Array4<Real      > const& Akv = vec_Akv[lev]->array(mfi);
+            Array4<Real      > const& Akt = vec_Akt[lev]->array(mfi);
+            Array4<Real const> const& bvf = vec_bvf[lev]->const_array(mfi);
+
+            const Box bx = mfi.tilebox();
+            const Box wbx(IntVect(bx.smallEnd(0), bx.smallEnd(1), 1),
+                          IntVect(bx.bigEnd(0), bx.bigEnd(1), N));
+
+            ParallelFor(wbx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+            {
+                using namespace kpp;
+                const Real b = amrex::max(bvf(i,j,k), Real(lmd_bvfcon));
+                const Real r = amrex::min(Real(1.0), (lmd_bvfcon - b) / lmd_bvfcon);
+                const Real f = Real(1.0) - r * r;
+                const Real nu_sxc = f * f * f;
+                Akv(i,j,k) += lmd_nu0c * nu_sxc;
+                Akt(i,j,k,Temp_comp) += lmd_nu0c * nu_sxc;
+                Akt(i,j,k,Salt_comp) += lmd_nu0c * nu_sxc;
+            });
+        }
     }
 
     // Copies into the ghost cells outside non-periodic domain edges, as ROMS does

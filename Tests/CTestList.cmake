@@ -237,7 +237,8 @@ endfunction(add_test_r_selfcompare)
 # Run the same input twice under different runtime options and require the two plotfiles to
 # DIFFER. For an option whose point is to change the answer, without a gold file: an option
 # that silently does nothing makes the runs agree. Both plotfiles must exist, so a failed run
-# cannot pass by leaving fcompare nothing to compare.
+# cannot pass by leaving fcompare nothing to compare. fcompare must exist too: a missing
+# executable also returns nonzero, which would otherwise count as a difference.
 function(add_test_r_selfdiffer TEST_NAME TEST_EXE PLTFILE OPTIONS_A OPTIONS_B)
 
     setup_test()
@@ -246,7 +247,7 @@ function(add_test_r_selfdiffer TEST_NAME TEST_EXE PLTFILE OPTIONS_A OPTIONS_B)
 
     set(FCOMPARE_TOLERANCE "-r 1e-11 --abs_tol 1.0e-11")
     set(FCOMPARE_FLAGS "-a ${FCOMPARE_TOLERANCE}")
-    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && test -d runA/${PLTFILE} && test -d runB/${PLTFILE} && ! ${FCOMPARE_EXE} ${FCOMPARE_FLAGS} runA/${PLTFILE} runB/${PLTFILE}")
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && test -d runA/${PLTFILE} && test -d runB/${PLTFILE} && test -x ${FCOMPARE_EXE} && ! ${FCOMPARE_EXE} ${FCOMPARE_FLAGS} runA/${PLTFILE} runB/${PLTFILE}")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -316,13 +317,18 @@ endfunction(add_test_restart_exact)
 # additions override the base. Call it before the add_test_* function that runs the test.
 function(compose_test_input TEST_NAME BASE_NAME)
     compose_test_input_from_file(${TEST_NAME}
-        ${CMAKE_CURRENT_SOURCE_DIR}/test_files/${BASE_NAME}/${BASE_NAME}.i)
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_files/${BASE_NAME}/${BASE_NAME}.i ${ARGN})
 endfunction(compose_test_input)
 
 # As compose_test_input, with the base input given as a file path, e.g. an input in Exec/.
-# The additions file may be left out, to run the base input as it is.
+# The additions file may be left out, to run the base input as it is. An optional final
+# argument names the test_files directory of the additions, so several tests can share one.
 function(compose_test_input_from_file TEST_NAME base_file)
-    set(add_file ${CMAKE_CURRENT_SOURCE_DIR}/test_files/${TEST_NAME}/${TEST_NAME}_additions.i)
+    set(add_name ${TEST_NAME})
+    if(ARGC GREATER 2)
+        set(add_name ${ARGV2})
+    endif()
+    set(add_file ${CMAKE_CURRENT_SOURCE_DIR}/test_files/${add_name}/${add_name}_additions.i)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${base_file})
     file(READ ${base_file} base_text)
     set(add_text "")
@@ -372,6 +378,86 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
     )
 endfunction(add_test_layout)
 
+# NetCDF history tests (PnetCDF builds). ncmpidiff compares two NetCDF files, headers and
+# values; with -t abs,rel a value passes if it meets either tolerance.
+if (REMORA_ENABLE_PNETCDF)
+    find_program(NCMPIDIFF_EXE ncmpidiff HINTS ${PNETCDF_PREFIX}/bin)
+    if (NOT NCMPIDIFF_EXE)
+        message(STATUS "ncmpidiff not found; skipping the NetCDF history tests")
+    endif ()
+endif ()
+
+# Run the case and compare its NetCDF history file NCFILE with the gold copy,
+# REMORA_Gold_Files/<TEST_NAME>/<NCFILE>.
+function(add_test_nc_history TEST_NAME TEST_EXE NCFILE)
+
+    setup_test()
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ${TEST_NAME}.log 2>&1 && ${NCMPIDIFF_EXE} -t 1e-11,1e-11 ${PLOT_GOLD}/${NCFILE} ${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_history)
+
+# Run INPUT_NAME's case, an input written by compose_test_input, with OPTIONS_A and with
+# OPTIONS_B, which change the box layout, and require the two NetCDF history files NCFILE to
+# be identical.
+function(add_test_nc_layout TEST_NAME INPUT_NAME TEST_EXE NCFILE OPTIONS_A OPTIONS_B)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && ${NCMPIDIFF_EXE} runA/${NCFILE} runB/${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_layout)
+
+# Run INPUT_NAME's case, an input written by compose_test_input, to the end, and again in two
+# parts: to STOP_STEP, writing checkpoint chk<STOP_STEP>, then restarted from it. The
+# restarted run continues the first part's NetCDF history file NCFILE, which must end up
+# identical to the continuous run's.
+function(add_test_nc_history_restart TEST_NAME INPUT_NAME TEST_EXE NCFILE STOP_STEP)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    string(LENGTH "${STOP_STEP}" n_digits)
+    math(EXPR n_zeros "5 - ${n_digits}")
+    string(REPEAT "0" ${n_zeros} zeros)
+    set(CHKFILE "chk${zeros}${STOP_STEP}")
+    set(RUN "${MPI_COMMANDS} ${TEST_EXE} ${CMAKE_CURRENT_BINARY_DIR}/test_files/${INPUT_NAME}/${INPUT_NAME}.i ${RUNTIME_OPTIONS}")
+    set(test_command sh -c "mkdir -p runA runB && cd runA && ${RUN} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${RUN} remora.max_step=${STOP_STEP} remora.check_int=${STOP_STEP} remora.check_file=chk >> ../${TEST_NAME}.log 2>&1 && ${RUN} remora.restart=${CHKFILE} remora.check_int=-1 >> ../${TEST_NAME}.log 2>&1 && cd .. && ${NCMPIDIFF_EXE} runA/${NCFILE} runB/${NCFILE} >> ${TEST_NAME}.log 2>&1")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_nc_history_restart)
+
 # Assert how far an integrated quantity drifts over a run. INPUT_NAME picks the input file, so
 # several tests can share one case; OPTIONS go on the command line; the remaining arguments are
 # <column> <bound> <below|above> triples handed to check_conservation.sh.
@@ -408,7 +494,7 @@ function(add_test_run TEST_NAME INPUT_NAME TEST_EXE OPTIONS)
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
-    set(test_command sh -c "${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${OPTIONS} > ${TEST_NAME}.log 2>&1")
+    set(test_command sh -c "${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${OPTIONS} > ${TEST_NAME}.log 2>&1 || (cat ${TEST_NAME}.log && false)")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -698,6 +784,32 @@ add_test_r_selfdiffer(BoundaryLayer_KPP_ddmix "remora_exec" "plt00010"
 compose_test_input(BoundaryLayer_KPP_tiled BoundaryLayer)
 add_test_layout(BoundaryLayer_KPP_tiled BoundaryLayer_KPP_tiled "remora_exec" "plt00010" "none"
     "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
+# The KPP surface boundary layer, its nonlocal transport under surface cooling, and the Shapiro
+# filter of its depth must each change the answer
+compose_test_input(BoundaryLayer_KPP_surface_layer BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_surface_layer "remora_exec" "plt00010"
+    "remora.kpp_surface_layer=true" "remora.kpp_surface_layer=false")
+compose_test_input(BoundaryLayer_KPP_nonlocal BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_nonlocal "remora_exec" "plt00010"
+    "remora.kpp_nonlocal=true" "remora.kpp_nonlocal=false")
+compose_test_input(BoundaryLayer_KPP_shapiro BoundaryLayer)
+add_test_r_selfdiffer(BoundaryLayer_KPP_shapiro "remora_exec" "plt00010"
+    "remora.kpp_shapiro=true" "remora.kpp_shapiro=false")
+# The Shapiro filter reads neighbouring columns, so it must not depend on the tiling either
+compose_test_input(BoundaryLayer_KPP_shapiro_tiled BoundaryLayer)
+add_test_layout(BoundaryLayer_KPP_shapiro_tiled BoundaryLayer_KPP_shapiro_tiled "remora_exec"
+    "plt00010" "none"
+    "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
+# A restart must carry the surface boundary layer depth, which the next step starts from
+compose_test_input(BoundaryLayer_KPP_restart BoundaryLayer)
+add_test_restart_exact(BoundaryLayer_KPP_restart "remora_exec" "plt00010" "chk00005")
+compose_test_input(BoundaryLayer_KPP_nonlocal_abort BoundaryLayer)
+add_test_abort(BoundaryLayer_KPP_nonlocal_abort "remora_exec"
+    "remora.kpp_nonlocal and remora.kpp_shapiro need remora.kpp_surface_layer = true")
+# An analytic grid's x_rho starts at prob_lo, where the problem places its cells: the bathymetry,
+# a function of x_rho, gives the initial volume computed from the closed form in the input.
+compose_test_input(BoundaryLayer_prob_lo_coords BoundaryLayer)
+add_test_log(BoundaryLayer_prob_lo_coords "remora_exec" "VOLUME *= *18708829785.3")
 add_test_r(DogboneAnalytic              "remora_exec" "plt00010")
 add_test_r(DogboneAnalytic_MLvel        "remora_exec" "plt_ml00010")
 # MLvel with cf_avgdown_volume_weighted: must match its own gold and differ from MLvel's, so
@@ -771,6 +883,33 @@ add_test_conservation(Advection_3L_conservation_control Advection_3L_conservatio
                       "remora.max_step=20 remora.do_reflux=0"
                       tracer 1e-6 above)
 
+# A uniform tracer must stay uniform through refluxing where the patch edge crosses sloping
+# bathymetry. It measures within 1.3e-7 after 10 steps, against a bound of 1e-5. See the input for
+# why the layers differ.
+compose_test_input(Seamount_ML_uniform_salt Seamount)
+add_test_extrema(Seamount_ML_uniform_salt "remora_exec" "plt00010" 1e-5
+                 salt 32.0 32.0)
+
+# Its control. A run without refluxing keeps the salinity exactly uniform too, so the lane above
+# also passes with the correction off; turning it off must change the answer.
+compose_test_input_from_file(Seamount_ML_uniform_salt_control
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/Seamount_ML_uniform_salt/Seamount_ML_uniform_salt.i)
+add_test_r_selfdiffer(Seamount_ML_uniform_salt_control "remora_exec" "plt00010"
+                      "remora.do_reflux=1" "remora.do_reflux=0")
+
+# The fine-to-coarse velocity average must be ROMS's fine2coarse mean over ratio x ratio fine
+# faces. check_cf_avgdown recomputes it the way ROMS does and aborts past check_cf_tol, so
+# reaching the printed line, which it prints only once the fine velocity is nonzero, is the
+# assertion. Ratio 5, the smallest at which the stencil is wider than one fine face on each
+# side of the coarse face: 7e-16 relative, against a tolerance of 1e-12.
+compose_test_input(Seamount_ML_r5_avgdown Seamount)
+add_test_log(Seamount_ML_r5_avgdown "remora_exec" "CF average-down stencil")
+# The same with land under part of the stencil, for x-faces and y-faces, where the mean is over
+# the wet fine faces only, and with ubar and vbar checked too: 6e-16 relative, against a
+# tolerance of 1e-12.
+compose_test_input(DogboneAnalytic_MLmask_r5_avgdown DogboneAnalytic_MLmask)
+add_test_log(DogboneAnalytic_MLmask_r5_avgdown "remora_exec" "CF average-down stencil")
+
 # The cached coarse-fine fills, checked against a recomputation on every replay
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by
@@ -826,7 +965,7 @@ add_test_conservation(DogboneAnalytic_ML_conservation DogboneAnalytic_ML_subcycl
 # The conservative path, pinned at a tighter bound (1e-8). Switching off only the two
 # ghost-band knobs keeps ROMS's restriction stencil and flux distribution and brings the drift
 # back to 2.0e-09, where the transport side of the interface sits on its own: of that,
-# cf_avgdown_stencil's nine-point mean costs about 3e-10 and cf_flux_pc is exactly neutral
+# cf_avgdown_stencil's stencil mean costs about 3e-10 and cf_flux_pc is exactly neutral
 # (both measured; no lane isolates either). If this lane drifts, the conservative path has
 # regressed whatever the default path is doing.
 add_test_conservation(DogboneAnalytic_ML_conservation_cons DogboneAnalytic_ML_subcycle "remora_exec"
@@ -1129,6 +1268,15 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
         add_test_r(${test} "remora_exec" "plt00100")
     endforeach ()
 
+    # In the REMORA-data climatology only salinity differs from the initial state, so
+    # IdealMiniGridClim cannot tell whether temperature or velocity are read. This climatology
+    # differs from the initial state in every field and changes in time; the run must match
+    # its own reference and differ from IdealMiniGridClim's.
+    compose_test_input_from_file(IdealMiniGridClim_varying
+                                 ${IDEALMINIGRID_EXEC_DIR}/inputs_clim_nudg)
+    link_idealminigrid_data(IdealMiniGridClim_varying)
+    add_test_r_differ(IdealMiniGridClim_varying "remora_exec" "plt00100" IdealMiniGridClim)
+
     # Climatology nudging with a refined patch. The coefficient file covers level 0 only and
     # level 1 must take its coefficients from level 0: reading the file on level 1 aborts,
     # because the file does not fit the patch. The run must finish with the patch made.
@@ -1177,6 +1325,18 @@ add_test_r(DogboneAnalytic_maskring          "remora_exec" "plt00010")
 add_test_r_selfcompare(DogboneAnalytic_maskring_plotint "remora_exec" "plt00010"
                        "remora.plot_int=1" "remora.plot_int=10")
 add_test_restart(DogboneAnalytic_maskring_restart "remora_exec" "plt00010" "chk00005")
+
+# NetCDF history output of the masked case, three records: against a gold file, with 12 boxes
+# instead of 2 (each point on a face between boxes is written by one box), and continued
+# across a restart
+if (REMORA_ENABLE_PNETCDF AND NCMPIDIFF_EXE)
+    compose_test_input(DogboneAnalytic_nc_history DogboneAnalytic_maskring)
+    add_test_nc_history(DogboneAnalytic_nc_history "remora_exec" "dogbone_his_d01.nc")
+    add_test_nc_layout(DogboneAnalytic_nc_history_mgs8 DogboneAnalytic_nc_history "remora_exec"
+                       "dogbone_his_d01.nc" "" "amr.max_grid_size=8")
+    add_test_nc_history_restart(DogboneAnalytic_nc_history_restart DogboneAnalytic_nc_history
+                                "remora_exec" "dogbone_his_d01.nc" 5)
+endif ()
 # A refined patch against the walls must keep the ring in its grow cells beyond the domain.
 # Injected from level 0, or evaluated on level 1 by hires_grid_level, the mask is the same, so
 # the runs must agree. Before the ring was injected there, extrapolation copied the water
@@ -1281,15 +1441,20 @@ add_test_abort(DogboneAnalytic_split_column_abort "remora_exec" "Boxes must hold
 # exactly, and restart must reject a checkpoint whose BiologyHeader model or Header
 # component list differs from the run's. MISSING_HEADER (accept|reject) says whether a
 # checkpoint without BiologyHeader restarts, as it does for models taking legacy files.
+# An optional final checkpoint compares every level array as well as the plotfile.
 function(add_test_checkpoint_restart TEST_NAME CHKFILE PLTFILE MISSING_HEADER)
     setup_test()
     resolve_test_exe("${TEST_DIR}" "remora_exec" TEST_EXE)
+    set(FINAL_CHECKPOINT "-")
+    if(ARGC GREATER 4)
+        set(FINAL_CHECKPOINT "${ARGV4}")
+    endif()
     # MPI_COMMANDS is deliberately split into launcher arguments for this script.
     separate_arguments(CHECKPOINT_MPI_COMMANDS NATIVE_COMMAND "${MPI_COMMANDS}")
     add_test(NAME ${TEST_NAME} COMMAND sh
         ${CMAKE_CURRENT_SOURCE_DIR}/check_checkpoint_restart.sh
         ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${FCOMPARE_EXE} ${CHKFILE} ${PLTFILE}
-        ${MISSING_HEADER} ${CHECKPOINT_MPI_COMMANDS} ${TEST_EXE})
+        ${MISSING_HEADER} ${FINAL_CHECKPOINT} ${SUBSET_COMPARE_EXE} ${CHECKPOINT_MPI_COMMANDS} ${TEST_EXE})
     set_tests_properties(${TEST_NAME} PROPERTIES TIMEOUT 5400
         PROCESSORS ${NP} WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}"
         LABELS "regression")
@@ -1297,3 +1462,62 @@ endfunction()
 add_test_checkpoint_restart(Upwelling_Fennel_restart "chk00005" "plt00010" accept)
 # ECB takes no checkpoint without BiologyHeader.
 add_test_checkpoint_restart(Upwelling_ECB_restart    "chk00002" "plt00003" reject)
+
+# Retained turbulence is exact; new cells use the coarse latest history slot.
+add_test_run(GLS_regrid_lockstep Channel_Test_ML_seam remora_gls_regrid
+  "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=0")
+add_test_run(GLS_regrid_subcycle Channel_Test_ML_seam remora_gls_regrid
+  "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=1")
+
+foreach(mode lockstep subcycle)
+    compose_test_input(GLS_regrid_restart_${mode} Channel_Test_ML_seam)
+    add_test_checkpoint_restart(GLS_regrid_restart_${mode} "chk00001" "plt00003" accept
+                                "chk00003")
+endforeach()
+
+# The refined channel spans the y walls and the index of the coarse north face.
+add_test_run(GLS_correction_predictor Channel_Test_ML_seam remora_gls_correction
+    "remora.n_cell=12 12 3 remora.seam.in_box_hi=50000 300000 0 remora.fixed_dt=10 remora.max_step=0 remora.plot_int=-1 remora.check_int=-1 remora.gls_stability_type=canuto_a test.case=predictor")
+
+# Manufactured columns exercise the advection floors, implicit solve, and length cap.
+foreach(case bounds solve cap)
+    set(nz 3)
+    if(case STREQUAL "solve")
+        set(nz 4)
+    endif()
+    set(pmin 1e-5)
+    if(case STREQUAL "cap")
+        set(pmin 1e-12)
+    endif()
+    set(correction_options
+      "amr.max_level=0 remora.n_cell=12 12 ${nz} remora.is_periodic=1 1 0 remora.bc.ylo.type=Periodic remora.bc.yhi.type=Periodic remora.fixed_dt=10 remora.max_step=0 remora.plot_int=-1 remora.check_int=-1 remora.vertical_mixing_type=gls remora.gls_stability_type=canuto_a remora.gls_Pmin=${pmin} test.case=${case}")
+    add_test_run(GLS_correction_${case} DoublyPeriodic remora_gls_correction "${correction_options}")
+    if(case STREQUAL "cap")
+        add_test_run(GLS_correction_cap_disabled DoublyPeriodic remora_gls_correction
+          "${correction_options} remora.gls_length_cap=0")
+    endif()
+endforeach()
+
+compose_test_input(GLS_Seamount_layout Seamount)
+add_test_layout(GLS_Seamount_layout GLS_Seamount_layout remora_gls_correction
+  "plt00003" "chk00003" "remora.omp_tile_size=8 8 1024000"
+  "remora.omp_tile_size=1024000 1024000 1024000")
+
+foreach(mode lockstep subcycle)
+    set(name GLS_adaptive_restart_${mode})
+    compose_test_input(${name} Channel_Test_ML_seam GLS_adaptive_restart)
+    if(mode STREQUAL "subcycle")
+        set(subcycle 1)
+    else()
+        set(subcycle 0)
+    endif()
+    add_test_layout(${name} ${name} remora_gls_correction "plt00003" "chk00003"
+      "remora.do_substep=${subcycle}"
+      "remora.do_substep=${subcycle} remora.restart=../runA/chk00002 test.case=evolve")
+endforeach()
+
+# MY25 shares the GLS predictor, with p=0 and m=n=1.
+compose_test_input(GLS_MY25_layout Seamount GLS_Seamount_layout)
+add_test_layout(GLS_MY25_layout GLS_MY25_layout remora_gls_correction
+  "plt00003" "chk00003" "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=8 8 1024000"
+  "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=1024000 1024000 1024000")

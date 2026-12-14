@@ -105,6 +105,8 @@ Without the high-resolution options below, ``remora.ic_type = netcdf`` needs bot
 
 The level-0 files follow the ROMS layout. With ``remora.n_cell = nx ny nz``, rho-point variables (``h``, ``pm``, ``pn``, ``mask_rho``, ``f``, ``x_rho``, ``temp``, ``zeta``, ...) are ``nx+2`` by ``ny+2``, one ring of cells around the domain; u-point variables (``x_u``, ``u``) are ``nx+1`` by ``ny+2``, v-point variables (``x_v``, ``v``) ``nx+2`` by ``ny+1``, and psi-point variables (``x_psi``, ``lon_psi``) ``nx+1`` by ``ny+1``. ``temp``, ``salt``, ``u`` and ``v`` have ``nz`` vertical levels. As it reads each variable from a level-0 grid, initial-condition or nudging-coefficient file, REMORA checks it against these sizes and stops with a message naming the variable if it differs, or if the file lacks it. ``pm`` and ``pn`` are inverse cell widths in 1/m: REMORA stops if either is not positive, and warns if either exceeds 1 (a cell narrower than 1 m), which usually means the file gives them in 1/degree.
 
+Initial, climatology, boundary and forcing files often mark land with a fill value. REMORA treats a value read from them as missing if it equals the variable's ``_FillValue`` or ``missing_value`` attribute, equals the NetCDF default fill value (about 9.97e36, which points never written hold when a variable has no ``_FillValue``), or is not finite. This applies to the initial state (``temp``, ``salt``, ``u``, ``v``, ``zeta``, dyes and biology tracers, from ``remora.nc_init_file_0`` or ``remora.nc_init_file_hires``), to the climatology (``remora.nc_clim_his_file``) and boundary (``remora.nc_bdry_file``) series, and to forcing given on the model grid (``remora.nc_frc_file``). A missing value becomes zero, as in ROMS. For each variable, REMORA prints how many land points it set to zero; for a time series, only for the first record that has any. If a missing value falls on a water point of the domain, or of a boundary strip along it, REMORA stops and names the variable, the file and the number of points, because no replacement value would be right there. Water is judged by the run's land mask; a u or v point is water when the rho points on both sides of it are. Points of the ring outside the domain, and at the ends of a boundary strip, become zero without being checked. Forcing on a lat-lon grid treats missing values in its interpolation instead (see the lat-lon forcing section).
+
 Boundary condition options with NetCDF boundary data are equivalent to ROMS clamped, Chapman-Flather, and Orlanski + Nudging boundary conditions. Options and examples can be found in the section on :ref:`Domain Boundary Conditions <sec:domainBCs>`.
 
 Grid and Initial Data on Refined Levels
@@ -535,25 +537,40 @@ Notes
    level-0 time step, which is how the sub-stepped driver is compared against the lockstep one.
 
 -  **remora.do_reflux** (default 1) corrects the coarse tracer with the finer level's
-   accumulated advective flux at their interface. It needs **remora.do_substep** = 1 and
-   **remora.coupling_type** = TwoWay to have any effect.
+   accumulated advective flux at their interface. As in ROMS's ``correct_tracer``, the correction
+   is summed over each coarse column next to the interface and spread uniformly through it; land
+   columns take none. It needs **remora.do_substep** = 1 and **remora.coupling_type** = TwoWay to
+   have any effect.
 
 -  **remora.reflux_clamp** (default 1) stops that correction driving a tracer negative, matching
    what ROMS does in ``correct_tracer_tile``. Set it to 0 to let the correction through unaltered.
    The clamp is not free: it restores exactly the mass the correction removed, so a step that
    clamps is not conservative -- positivity and conservation cannot both hold, and ROMS chooses
    positivity. Note that it clamps every tracer at zero, temperature included, which suits a
-   concentration but not temperature in Celsius.
+   concentration but not temperature in Celsius. Because the correction is spread uniformly through
+   the column, a negative correction to a tracer held in only some layers (a dye in the top layer,
+   say) drives the empty layers negative, and clamping them back to zero gives back most of what the
+   correction removed. ROMS clamps the same way, layer by layer after spreading.
 
 -  The **remora.cf_*** options select how the barotropic state crosses a coarse-fine interface.
    Their defaults reproduce ROMS's ``nesting.F``; measured against the nested ROMS dogbone case
    they take the refinement perturbation at the interface from 1.29x ROMS's to 1.01x. Each is
    an integer, 0 or 1 unless stated. Like all of mesh refinement they are experimental.
 
-   -  **remora.cf_avgdown_stencil** (default 1) averages the fine barotropic velocity onto a
-      coarse face over ROMS's ``fine2coarse2d`` stencil -- half-width (ratio - 1)/2 in both
-      directions, so nine fine faces at ratio 3 -- instead of only the faces that tile the
-      coarse face. Not conservative in principle; about 3e-10 of volume drift in practice.
+   -  **remora.cf_avgdown_stencil** (default 1) averages the fine velocity, barotropic and
+      3D, onto a coarse face over ROMS's ``fine2coarse`` stencil -- half-width (ratio - 1)/2 in
+      both directions, so nine fine faces at ratio 3 and 25 at ratio 5, and one either side at
+      ratio 2, which ROMS does not support -- instead of only the faces that tile the coarse
+      face. Not conservative in principle; about 3e-10 of volume drift in practice. The
+      stencil reads (ratio - 1)/2 ghost cells of the fine level, so with it the largest
+      horizontal refinement ratio is 5, or 7 when ubar and vbar are not averaged down
+      (``remora.do_substep = 0`` or ``remora.cf_avgdown_bar = 0``); a larger one is
+      rejected at startup.
+      ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
+      average-down and aborts if they differ by more than ``remora.check_cf_tol`` (relative,
+      the tolerance ``remora.check_cf_metrics`` also uses). It needs an odd ratio and
+      ``remora.cf_avgdown_stencil``. Where land lies under part of the stencil, the average
+      is over its wet fine faces, as in ROMS, and the check covers that too.
 
    -  **remora.cf_avgdown_volume_weighted** (default 0) averages the fine tracers onto the
       coarse level weighted by cell volume, ``Hz/(pm*pn)``, as well as by the mask. The
@@ -1733,6 +1750,28 @@ List of drag-related parameters
 List of GLS-specific parameters
 -------------------------------
 
+Both GLS advection stages use third-order upstream horizontal fluxes, including
+masked gradients and the ROMS physical-edge gradient extrapolation. During
+advection, the TKE and GLS minima are multiplied by the interface thickness because
+the transported quantities are thickness weighted. The ``Gh`` stability limiter
+applies its quadratic correction only above ``gls_Ghcri``. The upstream advection,
+thickness-weighted minima, and ``Gh`` limiter follow
+`ROMS PR 51 <https://github.com/myroms/roms/pull/51>`_, with the advection correction
+and its effects described by
+`Harcourt et al. (2026) <https://doi.org/10.1016/j.csr.2025.105596>`_.
+
+During implicit substitution, physical GLS minima are applied before each value
+enters the next interface, as in lines 1058 to 1063 of
+`the ROMS corrector in COAWST v3.9
+<https://github.com/DOI-USGS/COAWST/blob/457b5819034f2b3ba33a1ced02a0f4f6c08fc262/ROMS/Nonlinear/gls_corstep.F>`_.
+The default length cap is 0.4 times total water depth, including in unstratified
+columns. ``remora.gls_length_cap=0`` retains the existing opt-out and differs from
+ROMS, which always applies this cap. MY25 (p=0, m=n=1) uses the same predictor.
+
+These corrections change GLS solutions, including restarts from older checkpoints;
+old GLS plotfile benchmarks must be regenerated. The centered fourth-order GLS
+predictor is no longer used. Tracer and momentum advection choices are separate.
+
 +----------------------------------+--------------------------------------+-------------------+----------------+
 | Parameter                        | Definition                           | Acceptable        | Default        |
 |                                  |                                      | Values            |                |
@@ -1775,7 +1814,7 @@ List of GLS-specific parameters
 +----------------------------------+--------------------------------------+-------------------+----------------+
 | **remora.gls_length_cap**        | Cap the turbulent length scale at    | 0 if false, 1     | 1              |
 |                                  |                                      |                   |                |
-|                                  | kappa times the local water-column   | if true           |                |
+|                                  | 0.4 times the local water-column     | if true           |                |
 |                                  |                                      |                   |                |
 |                                  | depth, as in ROMS. Applied in every  |                   |                |
 |                                  |                                      |                   |                |
@@ -1835,6 +1874,26 @@ values of ROMS ``mod_scalars.F``.
 |                                  | vertically (ROMS ``RI_VERAVG``).     |                   |                |
 |                                  |                                      |                   |                |
 |                                  | Needs ``kpp_ri_splines = false``.    |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_surface_layer**     | Surface boundary layer (ROMS         | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | ``LMD_SKPP``)                        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_nonlocal**          | Nonlocal transport of temperature    | true / false      | true           |
+|                                  |                                      |                   |                |
+|                                  | and salinity in the surface layer    |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_NONLOCAL``). Needs       |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.kpp_shapiro**           | Smooth the surface layer depth       | true / false      | false          |
+|                                  |                                      |                   |                |
+|                                  | horizontally with a Shapiro filter   |                   |                |
+|                                  |                                      |                   |                |
+|                                  | (ROMS ``LMD_SHAPIRO``). Needs        |                   |                |
+|                                  |                                      |                   |                |
+|                                  | ``kpp_surface_layer = true``.        |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
 
 .. _list-of-parameters surface-forcing:

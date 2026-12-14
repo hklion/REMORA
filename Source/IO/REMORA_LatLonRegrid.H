@@ -89,7 +89,7 @@ public:
                            const std::vector<long long>& field_shape) const;
 
     /** \brief Read record itime of the variable and interpolate it into dst, over the domain
-     *         and its one-cell ring. Collective. */
+     *         and its one-cell ring, ghost cells inside the domain included. Collective. */
     void apply (const std::string& file_name, const std::string& field_name, int itime,
                 amrex::MultiFab& dst) const;
 

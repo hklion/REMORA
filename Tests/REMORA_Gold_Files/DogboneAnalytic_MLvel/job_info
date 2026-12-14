@@ -1,33 +1,33 @@
 ===============================================================================
  REMORA Job Information
 ===============================================================================
-inputs file: /home/klion/software/REMORA_codex/.claude/worktrees/fix-particle-seamount-655/Build_ci/Tests/test_files/DogboneAnalytic_MLvel/DogboneAnalytic_MLvel.i
+inputs file: /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Tests/test_files/DogboneAnalytic_MLvel/DogboneAnalytic_MLvel.i
 
 number of MPI processes: 1
 
-CPU time used since start of simulation (CPU-hours): 0.00484566
+CPU time used since start of simulation (CPU-hours): 0.00228415
 
 ===============================================================================
  Plotfile Information
 ===============================================================================
-output data / time: Wed Oct 14 15:31:16 2026
-output dir:         /home/klion/software/REMORA_codex/.claude/worktrees/fix-particle-seamount-655/Build_ci/Tests/test_files/DogboneAnalytic_MLvel
+output data / time: Thu Dec 10 14:19:54 2026
+output dir:         /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Tests/test_files/DogboneAnalytic_MLvel
 
 
 ===============================================================================
  Build Information
 ===============================================================================
-build date:    Oct 14 2026 14:56:11
+build date:    Dec 10 2026 14:19:22
 build machine: Linux varan 6.11.0-21-generic #21~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Feb 24 16:52:15 UTC 2 x86_64
-build dir:     /home/klion/software/REMORA_codex/.claude/worktrees/fix-particle-seamount-655/Build_ci/Exec
-AMReX dir:     /home/klion/software/REMORA_codex/.claude/worktrees/fix-particle-seamount-655/Submodules/AMReX
+build dir:     /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Build_ci/Exec
+AMReX dir:     /home/klion/software/REMORA_codex/.claude/worktrees/investigate-940/Submodules/AMReX
 
 COMP:          GNU
 COMP version:  13.3.0
 
 
-REMORA       git hash: v1.7-194-g04591ec10ec1
-AMReX       git hash: 26.09-185-g19d64c697f1a
+REMORA       git hash: v1.8-5-gf01cda03539d
+AMReX       git hash: 26.11-124-g1dfb2b721f04
 
 
 ===============================================================================
@@ -77,9 +77,11 @@ amrex.abort_on_out_of_gpu_memory = false
 amrex.abort_on_unused_inputs = false
 amrex.async_out = false
 amrex.async_out_nfiles = 64
+amrex.fb.on_arrival_min_bytes = 65536
 amrex.fpe_trap_invalid = 1
 amrex.fpe_trap_overflow = false
 amrex.fpe_trap_zero = false
+amrex.handle_crt_reports = true
 amrex.handle_sigabrt = true
 amrex.handle_sigfpe = true
 amrex.handle_sigill = true
@@ -110,7 +112,7 @@ amrex.use_gpu_aware_mpi = false
 amrex.vector_growth_factor = 1.5
 amrex.verbose = 1
 fabarray.comm_tile_size = 1024000 1024000 1024000
-fabarray.mfiter_tile_size = 8 8 1024000
+fabarray.mfiter_tile_size = 16 16 1024000
 geometry.coord_sys = 0
 geometry.is_periodic = 0 0 0
 geometry.prob_hi = 8400.0 750.0 0.0
@@ -148,10 +150,15 @@ remora.blk_ZT = 10.0
 remora.blk_ZW = 10.0
 remora.bottom_stress_type = "quadratic"
 remora.boundary_per_variable = false
+remora.bulk_flux_current_factor = 1.0
+remora.bulk_flux_relative_wind = false
+remora.bulk_flux_scheme = "coare30"
 remora.bulk_fluxes = false
+remora.cf_2d_fill_cache = 1
 remora.cf_avgdown_bar = 1
 remora.cf_avgdown_perimeter = 1
 remora.cf_avgdown_stencil = 1
+remora.cf_avgdown_volume_weighted = 0
 remora.cf_fill_all_kcomp = 1
 remora.cf_fill_vel_after = 0
 remora.cf_flux_pc = 1
@@ -184,6 +191,8 @@ remora.do_rivers_temp = true
 remora.do_salt_clim_nudg = false
 remora.do_substep = 1
 remora.do_temp_clim_nudg = false
+remora.drop_dry_boxes = true
+remora.dry_ghost_test = 0
 remora.eminusp = false
 remora.eminusp_correct_ssh = false
 remora.eminusp_type = "computed"
@@ -207,6 +216,9 @@ remora.init_l0int_h(nvals = 1)  :: [true]
 remora.init_l1ad_T = false
 remora.init_l1ad_h(nvals = 1)  :: [false]
 remora.is_periodic = 0 0 0
+remora.jerlov_type = "I"
+remora.load_balance = "sfc"
+remora.load_balance_land_weight = 1.0
 remora.longwave_down = false
 remora.longwave_is_net = false
 remora.longwave_netcdf_varname = "lwrad"
@@ -241,6 +253,7 @@ remora.refinement_indicators = velup veldown
 remora.reflux_clamp = 1
 remora.rho0 = 1025.0
 remora.scaled_to_grid_amr_scaling = "none"
+remora.shortwave_penetration = false
 remora.smflux_type = "analytic"
 remora.start_time = 0.0
 remora.stop_time = 1.7976931348623157e+308
@@ -252,6 +265,7 @@ remora.tair_type = "constant"
 remora.tcline = 1e16
 remora.theta_b = 0.0
 remora.theta_s = 0.0
+remora.tide_type = "none"
 remora.time_interp_flux = false
 remora.time_ref = 0.0
 remora.tnu2_salt = 0.0
@@ -261,9 +275,7 @@ remora.tnudg = 0.0
 remora.tracer_horizontal_advection_scheme = "upstream3"
 remora.use_coriolis = false
 remora.use_curvilinear_grid = false
-remora.use_prestep = true
 remora.use_salt = true
-remora.use_uv3dmix = true
 remora.uv_horizontal_advection_scheme = "upstream3"
 remora.uwind = 0.0
 remora.uwind_type = "analytic"

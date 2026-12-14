@@ -161,12 +161,13 @@ REMORA::init_beta_plane_coriolis (int lev)
         // Units: yr is metric (1/pn, or y_rho from the grid file), so beta_plane assumes
         // prob_lo/prob_hi are too. A domain given in degrees would silently mix the two.
         Real Esize = geomdata.ProbHi()[1] - geomdata.ProbLo()[1];
+        // f is coriolis_f0 at mid-domain, as in ROMS ana_grid, whose y is measured from the
+        // southern edge. An analytic grid's yr starts at prob_lo; a grid file's is used as is.
+        Real ysouth = (solverChoice.ic_type == IC_Type::analytic) ? geomdata.ProbLo()[1] : zero;
 
         ParallelFor(makeSlab(bx,2,0), [=] AMREX_GPU_DEVICE (int i, int j, int )
         {
-            // yr is measured from the southern edge of the domain (ROMS ana_grid convention), so
-            // f is coriolis_f0 at mid-domain. Adding prob_lo back would shift f by beta*prob_lo.
-            fcor_arr(i,j,0) = coriolis_f0 + coriolis_beta * (yr_arr(i,j,0) - Real(0.5) * Esize);
+            fcor_arr(i,j,0) = coriolis_f0 + coriolis_beta * (yr_arr(i,j,0) - ysouth - Real(0.5) * Esize);
         });
     } //mfi
 
@@ -310,6 +311,8 @@ REMORA::init_gls_vmix (int lev, SolverChoice solver_choice)
  */
 void
 REMORA::init_clim_nudg_coeff (int lev) {
+    if (!needs_nudg_coeff()) { return; }
+
     // Fill nudging coefficients from constant values, then overwrite
     // with coeffs read from file if using
     vec_nudg_coeff[BdyVars::u][lev]->setVal(solverChoice.nudg_coeff[BdyVars::u]);
@@ -343,6 +346,26 @@ REMORA::init_clim_nudg_coeff (int lev) {
         }
     }
 #endif
+}
+
+/**
+ * The nudging coefficients are read by climatology nudging and, on the boundary, by the
+ * radiation condition with nudging (ROMS RadNud); every other run leaves them
+ * unallocated.
+ */
+bool
+REMORA::needs_nudg_coeff () const
+{
+    if (solverChoice.do_any_clim_nudg) { return true; }
+    for (const auto& bcr : domain_bcs_type) {
+        for (int dir = 0; dir < 2; ++dir) {
+            if (bcr.lo(dir) == REMORABCType::orlanski_rad_nudge ||
+                bcr.hi(dir) == REMORABCType::orlanski_rad_nudge) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void

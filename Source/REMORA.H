@@ -894,17 +894,31 @@ public:
     /** \brief Ratio of thermal expansion to saline contraction coefficient (3D), for KPP
      *  double-diffusive mixing */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_alfaobeta;
+    /** \brief Potential density anomaly referenced to the surface [kg/m3 - 1000] (3D), for the
+     *  KPP surface boundary layer */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_pden;
+    /** \brief Depth of the KPP surface boundary layer, as the z coordinate of its base [m]
+     *  (2D, negative) */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_hsbl;
+    /** \brief KPP nonlocal transport of temperature and salinity at w-levels, divided by the
+     *  diffusivity [tracer units/m] (2 components) */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_ghats;
 
     /** \brief Weights for calculating avg1 in 2D advance */
     amrex::Vector<amrex::Real> vec_weight1;
     /** \brief Weights for calculating avg2 in 2D advance */
     amrex::Vector<amrex::Real> vec_weight2;
 
-    // GLS
+    // GLS; these five are allocated only with remora.vertical_mixing_type = gls
     /** \brief Turbulent kinetic energy */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_tke;
     /** \brief Turbulent generic length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_gls;
+    /** \brief Single-component views of the two time levels of tke, made with vec_tke so that
+     *  they last as long as it does (see fill_gls_ghosts) */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_tke_slots;
+    /** \brief Single-component views of the two time levels of gls */
+    amrex::Vector<std::array<std::unique_ptr<amrex::MultiFab>,2>> vec_gls_slots;
     /** \brief Vertical mixing turbulent length scale */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Lscale;
     /** \brief Turbulent kinetic energy vertical diffusion coefficient */
@@ -912,7 +926,8 @@ public:
     /** \brief Turbulent length scale vertical diffusion coefficient */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Akp;
 
-    /** \brief Climatology nudging coefficients */
+    /** \brief Climatology and boundary nudging coefficients, allocated only when
+     *         needs_nudg_coeff() is true */
     amrex::Vector<amrex::Vector<std::unique_ptr<amrex::MultiFab>>> vec_nudg_coeff;
 
     /** \brief advance a single level for a single time step */
@@ -957,6 +972,8 @@ public:
 
     /** \brief check that fine cell edges sum to the coarse edge across an interface */
     void check_cf_metrics (int crse_lev);
+    /** \brief abort unless the fine-to-coarse velocity average matches ROMS's fine2coarse */
+    void check_cf_avgdown (int crse_lev);
     void check_plot_nodal_z (const amrex::Vector<const amrex::MultiFab*>& nd,
                              const amrex::Vector<amrex::Geometry>& g);
 
@@ -1153,6 +1170,7 @@ public:
                   const amrex::Array4<amrex::Real      >& alpha,
                   const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1167,7 +1185,10 @@ public:
                   const amrex::Array4<amrex::Real      >& rhoA,
                   const amrex::Array4<amrex::Real      >& rhoS,
                   const amrex::Array4<amrex::Real      >& bvf,
+                  const amrex::Array4<amrex::Real      >& alpha,
+                  const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1185,6 +1206,7 @@ public:
                   const amrex::Array4<amrex::Real      >& alpha,
                   const amrex::Array4<amrex::Real      >& beta,
                   const amrex::Array4<amrex::Real      >& alfaobeta,
+                  const amrex::Array4<amrex::Real      >& pden,
                   const amrex::Array4<amrex::Real const>& Hz,
                   const amrex::Array4<amrex::Real const>& z_w,
                   const amrex::Array4<amrex::Real const>& z_r,
@@ -1222,6 +1244,7 @@ public:
                         const amrex::Array4<amrex::Real const>& Akv,
                         const amrex::Array4<amrex::Real const>& sstr,
                         const amrex::Array4<amrex::Real const>& bstr,
+                        const amrex::Array4<amrex::Real const>& ghats,
                         const amrex::Array4<amrex::Real const>& z_r,
                         const amrex::Array4<amrex::Real const>& pm,
                         const amrex::Array4<amrex::Real const>& pn,
@@ -1519,16 +1542,35 @@ public:
                                         const amrex::MultiFab& mf_zeta,
                                         amrex::MultiFab& mf_z_r, amrex::MultiFab& mf_z_w);
 
-    /** \brief Initialize vertical mixing coefficients from file or analytic */
-    void init_set_vmix (int lev);
+    /** \brief Boundary and transfer rules for a GLS field. */
+    struct GLSField {
+        amrex::Vector<std::unique_ptr<amrex::MultiFab>>* levels;
+        int bccomp; // -1 for fields filled without physical boundary conditions.
+        bool has_history;
+    };
+    /** \brief Describe the fields carried through a GLS regrid. */
+    amrex::Vector<GLSField> gls_fields ();
+    /** \brief Initialize vertical mixing, or transfer it during regridding. */
+    void init_set_vmix (int lev, bool regrid = false, amrex::Real time = 0,
+                       const amrex::Vector<std::unique_ptr<amrex::MultiFab>>& old_fine = {});
+    /** \brief Transfer GLS history and coefficients when a fine layout changes. */
+    void remap_gls_state (int lev, amrex::Real time,
+                         const amrex::Vector<std::unique_ptr<amrex::MultiFab>>& old_fine);
     /** \brief Set vertical mixing coefficients from analytic */
     void set_analytic_vmix (int lev);
     /** \brief Set Akv and Akt to their background values */
     void set_vmix_background (int lev);
     /** \brief Fill the ghost cells of Akv and Akt */
     void fill_vmix_ghosts (int lev);
-    /** \brief Set vertical mixing coefficients from the KPP interior scheme */
+    /** \brief Set vertical mixing coefficients from the KPP scheme */
     void kpp_vmix (int lev);
+    /** \brief Find the depth of the KPP surface boundary layer */
+    void kpp_surface_layer_depth (int lev);
+    /** \brief Smooth the KPP surface boundary layer depth with a Shapiro filter */
+    void kpp_shapiro_filter (int lev);
+    /** \brief Set the KPP mixing coefficients and nonlocal transport in the surface boundary
+     *  layer */
+    void kpp_surface_layer_mixing (int lev);
     /** \brief Initialize GLS variables */
     void init_gls_vmix (int lev, SolverChoice solver_choice);
     /** \brief Prestep for GLS calculation */
@@ -1545,6 +1587,8 @@ public:
                         amrex::MultiFab* mf_msku, amrex::MultiFab* mf_mskv,
                         const int nstp, const int nnew,
                         const int N, const amrex::Real dt_lev);
+    /** \brief Fill the ghost cells of tke and gls on a fine level from the level above */
+    void fill_gls_ghosts (int lev, amrex::Real time);
 
     /** \brief Convert ru, rv, ru2d or rv2d between the kernels' form and the per-area form */
     void scale_rhs_by_area (int lev, amrex::MultiFab& mf, int dir, bool to_per_area);
@@ -1812,6 +1856,9 @@ public:
     void init_clim_nudg_coeff_from_netcdf (int lev);
     /** \brief Wrapper to initialize climatology nudging coefficient */
     void init_clim_nudg_coeff (int lev);
+    /** \brief Whether the run reads nudging coefficients: climatology nudging, or an
+     *         open boundary with radiation and nudging */
+    bool needs_nudg_coeff () const;
     void init_riv_pos_from_netcdf (int lev);
 
     /** \brief the DistributionMapping every full-domain multifab is built on.
@@ -2372,12 +2419,12 @@ private:
      *         total; they differ in the profile along the interface. On by default: it removes
      *         the fine level's own excess divergence there. */
     int cf_flux_pc = 1;
-    /** \brief average the fine velocity onto the coarse over ROMS's nine-point stencil
-     *         (fine2coarse2d, half-width (Rscale-1)/2 in both directions) instead of only the
-     *         faces that tile the coarse face. On by default: with cf_flux_pc it takes the
+    /** \brief average the fine velocity onto the coarse over ROMS's fine2coarse stencil
+     *         (half-width (Rscale-1)/2 in both directions: nine fine faces at ratio 3, 25 at
+     *         ratio 5) instead of only the faces that tile the coarse face. On by default: with cf_flux_pc it takes the
      *         interface refinement perturbation from 1.29x ROMS's to 1.01x on the matched
      *         dogbone, the residual 1% closing only with cf_impose_flux, which stays off. Not
-     *         conservative in principle -- the nine-point mean does not preserve transport
+     *         conservative in principle -- the stencil mean does not preserve transport
      *         across the interface -- but only about 3e-10 of volume drift in practice, well
      *         under the free-surface ghost band's cost. */
     int cf_avgdown_stencil = 1;
@@ -2401,8 +2448,12 @@ private:
     /** \brief measure whether fine cell edges tile the coarse ones at a coarse-fine
      *         interface, which is what makes the imposed mass flux conservative */
     int check_cf_metrics_flag = 0;
-    /** \brief tolerance for the above */
+    /** \brief tolerance for the above, and for check_cf_avgdown_flag */
     amrex::Real check_cf_tol = 1.e-12;
+    /** \brief recompute the fine-to-coarse velocity average (u, v, and ubar and vbar where
+     *         they are averaged down) as ROMS's fine2coarse does after every average-down, and
+     *         abort past check_cf_tol (relative) if it differs */
+    int check_cf_avgdown_flag = 0;
 
     /** \brief check the nodal z a viewer rebuilds from the plotfile's Nu_nd set against
      *         z_phys_nd on each level, and fine against coarse at coincident nodes */

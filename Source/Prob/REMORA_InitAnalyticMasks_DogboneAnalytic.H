@@ -2,9 +2,11 @@
     // also works on the full-domain MultiFab used for hires_grid_level, which is
     // not built on grids[lev] and so has no per-level coordinate arrays to index. This
     // matches set_grid_coords_from_grid_scale, which puts the rho point of cell i at
-    // (i + 1/2) * dx measured from index 0.
+    // prob_lo + (i + 1/2) * dx.
     const Real dx = geom.CellSize(0);
     const Real dy = geom.CellSize(1);
+    const Real xlo = geom.ProbLo(0);
+    const Real ylo = geom.ProbLo(1);
 
     // Defaults put the coast on coarse cell faces at every refinement ratio the tests use,
     // so every block is entirely land or entirely water. Moving y_lo/y_hi off a coarse face
@@ -42,8 +44,8 @@
         // mskr is 1 everywhere already
         ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int ) noexcept
         {
-            const Real x_r = (i + Real(0.5)) * dx;
-            const Real y_r = (j + Real(0.5)) * dy;
+            const Real x_r = xlo + (i + Real(0.5)) * dx;
+            const Real y_r = ylo + (j + Real(0.5)) * dy;
             if ((x_r > mask_x_lo && x_r < mask_x_hi) &&
                 (y_r < mask_y_lo || y_r > mask_y_hi)) {
                 mskr(i,j,0) = zero;

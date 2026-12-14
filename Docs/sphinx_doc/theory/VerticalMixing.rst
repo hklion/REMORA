@@ -69,17 +69,18 @@ K-Profile Parameterization (KPP)
 
 .. warning::
 
-   KPP is experimental. REMORA has the interior mixing of the scheme only, without the surface
-   and bottom boundary layers.
+   KPP is experimental. REMORA has the interior mixing and the surface boundary layer of the
+   scheme, without the bottom boundary layer.
 
-``remora.vertical_mixing_type = kpp`` selects the interior mixing of the K-profile
-parameterization of Large, McWilliams and Doney (1994), as ROMS computes it in ``lmd_vmix.F``.
-At each interior w-level, :math:`K_v` and :math:`K_t` (temperature and salinity) are the sum of
-the contributions below. Each one except internal wave breaking can be turned off in the
-:ref:`inputs file<list-of-parameters-kpp>`. :math:`N^2` is the squared buoyancy frequency. The
-constants are fixed, with the values of ROMS ``mod_scalars.F``. At the bottom and the surface,
-:math:`K_v` and :math:`K_t` keep the background values ``remora.Akv_bak`` and ``remora.Akt_bak``,
-which the vertical mixing does not read.
+``remora.vertical_mixing_type = kpp`` selects the K-profile parameterization of Large,
+McWilliams and Doney (1994), as ROMS computes it in ``lmd_vmix.F`` and ``lmd_skpp.F``. At each
+interior w-level, :math:`K_v` and :math:`K_t` (temperature and salinity) are first the sum of
+the interior contributions below. The surface boundary layer then replaces them near the
+surface, and convection is added last, as in ROMS. Each contribution except internal wave
+breaking can be turned off in the :ref:`inputs file<list-of-parameters-kpp>`. :math:`N^2` is the
+squared buoyancy frequency. The constants are fixed, with the values of ROMS ``mod_scalars.F``.
+At the bottom and the surface, :math:`K_v` and :math:`K_t` are zero, as in ROMS; the vertical
+mixing does not use them there.
 
 **Shear instability** depends on the gradient Richardson number
 :math:`Ri = N^2 / (S^2 + 10^{-14})`, where :math:`S^2 = (\partial u/\partial z)^2 +
@@ -130,11 +131,95 @@ diffusivities.
 to :math:`K_v` and :math:`K_t`: nothing in stable stratification, and :math:`\nu_c` where
 :math:`N^2 \le N_c^2`.
 
-REMORA differs from ROMS in two respects:
+Surface boundary layer
+~~~~~~~~~~~~~~~~~~~~~~
 
+With ``remora.kpp_surface_layer = true`` (the default), the mixing in a layer below the surface
+follows the K-profile of Large et al. (1994). The surface forcing is the friction velocity
+:math:`u_*`, from the surface stress averaged to the cell center, and the buoyancy fluxes
+
+.. math::
+    B_0 = g\left[\alpha (F_T - F_{sw}) - \beta F_S\right], \qquad B_{sw} = g \alpha F_{sw},
+
+where :math:`F_T` and :math:`F_S` are the kinematic surface temperature and salinity fluxes
+(positive into the ocean), :math:`F_{sw}` is the shortwave flux divided by :math:`\rho_0 C_p`,
+and :math:`\alpha` and :math:`\beta` are the thermal expansion and saline contraction
+coefficients at the surface. :math:`F_{sw}` is zero unless the surface fluxes include the
+shortwave (bulk fluxes or coupling). The buoyancy flux at depth :math:`d` is
+:math:`B_f(d) = B_0 + B_{sw}\,[1 - f_{sw}(d)]`, where :math:`f_{sw}` is the fraction of the
+shortwave that reaches depth :math:`d` for the Jerlov water type ``remora.jerlov_type``.
+Positive :math:`B_f` stabilizes the column.
+
+The depth :math:`h` of the layer is the shallowest depth where the bulk Richardson number
+
+.. math::
+    Ri_b(d) = \frac{-(g/\rho_0)\,[\rho_r - \rho(d)]\,d}
+                   {|\mathbf{u}_r - \mathbf{u}(d)|^2 + V_t^2(d)}
+
+reaches :math:`Ri_c = 0.3`. The reference potential density :math:`\rho_r` and velocity
+:math:`\mathbf{u}_r` are the surface values of the reconstruction in the top cell, and
+:math:`V_t^2 = C_v \sqrt{-\beta_T}\, d\, w_s \sqrt{|N^2|} / (\sqrt{c_s \epsilon}\, Ri_c\,
+\kappa^2)` stands for the unresolved turbulent shear, with :math:`C_v = 1.25`,
+:math:`\beta_T = -0.2`, :math:`\epsilon = 0.1` and von Karman constant :math:`\kappa`. The
+vertical derivatives of density and velocity come from the same splines or centered differences
+as the shear of the interior mixing (``remora.kpp_ri_splines``). :math:`w_s` and :math:`w_m` are
+the turbulent velocity scales of Large et al. (1994) for scalars and momentum. Under unstable
+forcing they are evaluated no deeper than :math:`\epsilon h`, with :math:`h` from the previous
+step (zero on the first step). Under stable forcing (:math:`u_* > 0`, :math:`B_f(h) > 0`),
+:math:`h` is at most the Ekman depth :math:`0.7 u_*/|f|` and the Monin-Obukhov depth
+:math:`u_*^3/(\kappa B_f(h))`. :math:`h` is limited to the water column. With
+``remora.kpp_shapiro = true`` it is then smoothed horizontally by a 1-2-1 average in y and then
+in x over wet cells.
+
+In the layer, at fractional depth :math:`\sigma = d/h`,
+
+.. math::
+    K_v = d\, w_m(d) \left[1 + \sigma G_m(\sigma)\right], \qquad
+    K_t = d\, w_s(d) \left[1 + \sigma G_t(\sigma)\right],
+
+where each cubic shape function :math:`G` matches the value and slope of the interior coefficient
+at :math:`h`. If :math:`h` reaches the bottom, the matching uses neutral bottom boundary layer
+similarity with the bottom friction velocity instead.
+
+With ``remora.kpp_nonlocal = true`` (the default) and destabilizing forcing at the base of the
+layer (:math:`B_f(h) < 0`), the temperature and salinity equations also carry a nonlocal flux
+:math:`-K_t \gamma` at each level in the layer, with
+
+.. math::
+    \gamma_T = -\frac{C_g\,[F_T - F_{sw} f_{sw}(d)]}{h\, w_s(d)}, \qquad
+    \gamma_S = -\frac{C_g F_S}{h\, w_s(d)}, \qquad
+    C_g = C_*\, \kappa\, (c_s \kappa \epsilon)^{1/3},
+
+and :math:`C_* = 10`. The nonlocal flux carries the surface flux down into the layer. It is
+applied in the explicit predictor of the tracers, as in ROMS, and not to passive tracers.
+
+The depth of the layer is the 2D plotfile variable ``hsbl`` (the height of its base,
+negative below the surface). Checkpoints store it, since each step starts from the depth of the
+previous one.
+
+Differences from ROMS
+~~~~~~~~~~~~~~~~~~~~~
+
+REMORA fixes two suspected ROMS bugs:
+
+- ROMS gives the nonlocal salinity flux the opposite sign of the temperature flux, so under
+  convection it carries the surface salt flux upward. REMORA gives both the sign of Large et al.
+  (1994), which carries the flux downward.
+- ROMS filters :math:`h` in place, so a tile can read a neighbour's already filtered values.
+  REMORA filters a copy, so the result does not depend on the tiling.
+
+REMORA also differs from ROMS by design:
+
+- ROMS switches the nonlocal flux on or off at each level by the sign of the buoyancy flux at
+  that level, so it can jump inside the layer. REMORA switches it for the whole layer by the
+  sign of :math:`B_f(h)`.
 - In a periodic direction, the horizontal average of :math:`Ri` uses the columns across the
   periodic boundary, where ROMS copies :math:`Ri` from inside the domain at every domain edge.
 - ROMS computes :math:`\alpha/\beta` only with the KPP boundary layers or bulk fluxes, so with
   interior mixing alone and no bulk fluxes its double diffusion has no effect. REMORA computes
   :math:`\alpha/\beta` whenever double diffusion is on.
+
+These ROMS details are kept: convection is added after the matching to the interior; the
+w-level just above the base of the layer keeps its interior value; and the first step starts
+from a layer of zero depth.
 

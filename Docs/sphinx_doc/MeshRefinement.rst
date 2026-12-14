@@ -38,6 +38,17 @@ individual grids are created.
 
 .. _`Gridding`: https://amrex-codes.github.io/amrex/docs_html/ManagingGridHierarchy_Chapter.html
 
+With ``remora.vertical_mixing_type = gls``, regridding retains TKE and GLS history,
+length scale, viscosity and diffusivities in overlapping fine cells. Newly refined
+cells interpolate the coarse latest history into both fine history slots, and take
+the predictor (component 2) from coarse component 2. Retained cells keep all three
+components. Levels made at startup initialize the closure as usual.
+
+Each step, the coarse-fine ghost cells of both fine TKE and GLS history slots are filled
+from the coarse previous and latest slots. With ``remora.do_substep = 1`` these are
+interpolated in time to the fine level's time; in lockstep the coarse latest state is used.
+The predictor comes from coarse component 2.
+
 Static Mesh Refinement
 ----------------------
 
@@ -378,8 +389,9 @@ The free surface and depth-averaged momentum cross a coarse-fine interface the w
 ``nesting.F`` passes them between nested grids, not the way AMReX's generic interpolators would.
 The normal barotropic velocity on the fine side of an interface is set from the parent's
 fast-time-averaged mass flux per unit edge length, so the fine fluxes sum to the coarse one;
-under two-way coupling the fine depth-averaged momentum is averaged back over ROMS's nine-point
-stencil with the interface faces themselves left out; and the free surface in the coarse-fine
+under two-way coupling the fine velocity, depth-averaged and 3D, is averaged back over ROMS's
+stencil (ratio x ratio fine faces at the odd ratios ROMS supports; ``remora.cf_avgdown_stencil``
+gives the largest ratio it allows) with the interface faces themselves left out; and the free surface in the coarse-fine
 ghost band is written to every leapfrog record at the child's own sub-time. Each of these is a
 runtime option, ``remora.cf_*``, listed with its default and its cost under Mesh Refinement and
 (Re)gridding in the Inputs section. The defaults match ROMS and are not exactly volume

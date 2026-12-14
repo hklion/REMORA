@@ -496,6 +496,11 @@ LatLonRegrid::apply (const std::string& file_name, const std::string& field_name
 
     interpolate(src, dst);
 
+    // The ghost cells of a box beyond the ring are, inside the domain, another box's valid
+    // cells. Take them from there, so that every cell inside the domain is set, as the
+    // reader of a field on the model grid sets it.
+    dst.FillBoundary();
+
     // A target point with no valid source value within reach is left NaN
     ReduceOps<ReduceOpSum> op;
     ReduceData<int> data(op);

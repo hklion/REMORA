@@ -9,6 +9,7 @@
 #include <string>
 #include <ctime>
 #include <memory>
+#include <tuple>
 
 #include "AMReX_FArrayBox.H"
 #include "AMReX_IArrayBox.H"
@@ -488,12 +489,75 @@ private:
 using NCRegion = amrex::Vector<amrex::Box>;
 
 /**
+ * \brief The values a NetCDF variable marks as missing: its _FillValue and missing_value
+ * attributes, where it has them, and the NetCDF default fill values, which points never
+ * written hold when a variable has no _FillValue. A value that is not finite is missing too.
+ */
+struct NCMissingMarkers
+{
+    bool has_fill = false, has_missing = false;
+    double fill_value = 0.0, missing_value = 0.0;
+
+    //! Read the attributes of \p var
+    explicit NCMissingMarkers (const ncutils::NCVar& var)
+    {
+        for (const auto& [attr, has, val] : { std::make_tuple("_FillValue", &has_fill, &fill_value),
+                                              std::make_tuple("missing_value", &has_missing, &missing_value) })
+        {
+            if (var.has_attr(attr)) {
+                std::vector<double> v;
+                var.get_attr(attr, v);
+                if (!v.empty()) { *has = true; *val = v[0]; }
+            }
+        }
+    }
+
+    NCMissingMarkers () = default;
+
+    //! Whether \p v is missing. Compared in Real, as the data are stored.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    bool is_missing (amrex::Real v) const
+    {
+        return !amrex::Math::isfinite(v) ||
+               v == static_cast<amrex::Real>(NC_FILL_DOUBLE) ||
+               v == static_cast<amrex::Real>(NC_FILL_FLOAT) ||
+               (has_fill && v == static_cast<amrex::Real>(fill_value)) ||
+               (has_missing && v == static_cast<amrex::Real>(missing_value));
+    }
+};
+
+/**
+ * \brief Whether point (i,j) of a field is over water, by the rho-point mask \p mskr. A u
+ * point (\p sx = 1) or v point (\p sy = 1) is water where the rho points on both sides of it
+ * are.
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool
+nc_water_point (amrex::Array4<const amrex::Real> const& mskr, int i, int j, int sx, int sy)
+{
+    return mskr(i,j,0) * mskr(i-sx,j-sy,0) > amrex::Real(0.0);
+}
+
+//! Points of a field that held a missing value, over land and over water
+struct NCMissingCount
+{
+    amrex::Long land = 0, water = 0;
+    NCMissingCount& operator+= (const NCMissingCount& o)
+    {
+        land += o.land; water += o.water; return *this;
+    }
+};
+
+/**
  * \brief What BuildLocalFABsFromNetCDFFile reads for one variable on one rank: one
  * FAB per box of the rank's NCRegion that the file covers, possibly none.
  */
 struct NCLocalFab
 {
     amrex::Vector<amrex::FArrayBox> pieces;
+
+    //! The values the variable marks as missing
+    NCMissingMarkers markers;
 
     //! Copy on intersection from every piece into \p dst, which may be on the device
     void copy_to (amrex::FArrayBox& dst, int scomp = 0, int dcomp = 0, int ncomp = 1) const
@@ -502,7 +566,131 @@ struct NCLocalFab
             dst.template copy<amrex::RunOn::Device>(p, scomp, dcomp, ncomp);
         }
     }
+
+    /**
+     * \brief copy_to that sets a value the file marks as missing (NCMissingMarkers) to zero,
+     * as ROMS does on reading a field. Returns the number of such points in \p count_box,
+     * split by the rho-point mask \p mskr (see nc_water_point).
+     *
+     * @param[inout] dst        FAB to fill, cell-centered or staggered in x or y
+     * @param[in   ] count_box  cells to count, normally the valid box of the cell-centered
+     *                          MultiFab, so that each cell is counted once; a u or v point
+     *                          is counted with the cell on its high side
+     * @param[in   ] mskr       rho-point mask covering \p count_box and one cell around it
+     * @param[in   ] dcomp      component of \p dst to fill
+     */
+    NCMissingCount copy_to_zeroing_missing (amrex::FArrayBox& dst, const amrex::Box& count_box,
+                                            const amrex::FArrayBox& mskr, int dcomp = 0) const
+    {
+        const NCMissingMarkers m = markers;
+        NCMissingCount total;
+        // Pieces may overlap, so each point is counted from the first piece that holds it
+        amrex::Vector<amrex::Box> earlier;
+        for (const auto& p : pieces) {
+            const amrex::Box bx = p.box() & dst.box();
+            if (!bx.ok()) { continue; }
+            const int sx = bx.ixType().nodeCentered(0) ? 1 : 0;
+            const int sy = bx.ixType().nodeCentered(1) ? 1 : 0;
+            amrex::Array4<const amrex::Real> const& src = p.const_array();
+            amrex::Array4<amrex::Real> const& out = dst.array(dcomp);
+            amrex::Array4<const amrex::Real> const& mask = mskr.const_array();
+
+            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+            {
+                const amrex::Real v = src(i,j,k);
+                out(i,j,k) = m.is_missing(v) ? amrex::Real(0.0) : v;
+            });
+
+            amrex::BoxList to_count(bx.ixType());
+            const amrex::Box cbx = amrex::Box(count_box.smallEnd(), count_box.bigEnd(),
+                                              bx.ixType()) & bx;
+            if (cbx.ok()) { to_count.push_back(cbx); }
+            for (const auto& e : earlier) {
+                amrex::BoxList rest(bx.ixType());
+                for (const auto& b : to_count) { rest.join(amrex::boxDiff(b, e)); }
+                to_count = rest;
+            }
+            earlier.push_back(bx);
+
+            for (const auto& b : to_count) {
+                amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum> reduce_op;
+                amrex::ReduceData<amrex::Long, amrex::Long> reduce_data(reduce_op);
+                using ReduceTuple = typename decltype(reduce_data)::Type;
+                reduce_op.eval(b, reduce_data,
+                [=] AMREX_GPU_DEVICE (int i, int j, int k) -> ReduceTuple
+                {
+                    if (!m.is_missing(src(i,j,k))) { return {0, 0}; }
+                    const bool water = nc_water_point(mask, i, j, sx, sy);
+                    return {water ? 0 : 1, water ? 1 : 0};
+                });
+                const ReduceTuple r = reduce_data.value(reduce_op);
+                total.land  += amrex::get<0>(r);
+                total.water += amrex::get<1>(r);
+            }
+        }
+        return total;
+    }
 };
+
+/**
+ * \brief The rho-point mask on the layout of \p mf, for copy_to_zeroing_missing: one level
+ * of cells, k = 0, with one ghost cell around each box, copied from \p mskr. All water where
+ * \p mskr is null.
+ *
+ * @param[in] mf    MultiFab to be filled, at any index type, on the level of \p mskr
+ * @param[in] mskr  rho-point mask, with the ghost cells it has filled, or null
+ */
+inline amrex::MultiFab
+nc_mask_on_layout (const amrex::MultiFab& mf, const amrex::MultiFab* mskr)
+{
+    amrex::BoxList bl(amrex::IndexType::TheCellType());
+    for (int n = 0; n < mf.boxArray().size(); ++n) {
+        amrex::Box b = amrex::enclosedCells(mf.boxArray()[n]);
+        b.setRange(2, 0, 1);
+        bl.push_back(b);
+    }
+    amrex::MultiFab mask(amrex::BoxArray(std::move(bl)), mf.DistributionMap(), 1,
+                         amrex::IntVect(1,1,0));
+    mask.setVal(amrex::Real(1.0));
+    if (mskr != nullptr) {
+        mask.ParallelCopy(*mskr, 0, 0, 1, mskr->nGrowVect(), mask.nGrowVect());
+    }
+    return mask;
+}
+
+/**
+ * \brief Report the missing values found in a field read from a file: print how many land
+ * points were set to zero, and abort if any point over water held one, since no value would
+ * be right there.
+ *
+ * Collective over amrex::ParallelContext::CommunicatorSub().
+ *
+ * @param[in] missing     this rank's counts
+ * @param[in] var_name    variable in the file
+ * @param[in] fname       file it was read from
+ * @param[in] print_land  whether to print the number of land points
+ * @returns the number of land points, over all ranks
+ */
+inline amrex::Long
+report_missing_values (NCMissingCount missing, const std::string& var_name,
+                       const std::string& fname, bool print_land = true)
+{
+    amrex::Long counts[2] = {missing.land, missing.water};
+    amrex::ParallelAllReduce::Sum(counts, 2, amrex::ParallelContext::CommunicatorSub());
+    if (counts[1] > 0) {
+        amrex::Abort("File " + fname + ": " + std::to_string(counts[1]) + " water points of "
+                     + var_name + " hold a fill value (its _FillValue or missing_value, or the"
+                     " NetCDF default fill) or are not finite. Give them values in the file, or check that the file's land agrees"
+                     " with the run's land mask.");
+    }
+    if (counts[0] > 0 && print_land) {
+        amrex::Print() << "File " << fname << ": set " << counts[0] << " land points of "
+                       << var_name << " that hold a fill value (its _FillValue or"
+                       " missing_value, or the NetCDF default fill) or are not finite, to zero"
+                       << std::endl;
+    }
+    return counts[0];
+}
 
 /**
  * \brief The boxes, cell-centered and with ghost cells, of every FAB this rank owns
@@ -723,6 +911,7 @@ BuildLocalFABsFromNetCDFFile (const amrex::Box& domain,
 
         NCLocalFab& out = *fab_vars[iv];
         out.pieces.clear();
+        out.markers = NCMissingMarkers(var);
         for (int ir = 0; ir < nreads; ++ir) {
             const amrex::Box local = (ir < static_cast<int>(region.size()))
                 ? (data_box & amrex::convert(region[ir], data_box.ixType())) : amrex::Box();

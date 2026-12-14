@@ -230,6 +230,10 @@ remora.cfl = <UNKNOWN_DEFAULT>
 # type=Real; method=queryAdd
 remora.change_max = <UNKNOWN_DEFAULT>
 
+# See check_cf_avgdown. Off by default: it repeats the average-down at every parent step.
+# type=int; method=queryAdd
+remora.check_cf_avgdown = <UNKNOWN_DEFAULT>
+
 # See check_cf_metrics. Off by default: it is a property of the grid, so one run says as much as every run.
 # type=int; method=queryAdd
 remora.check_cf_metrics = <UNKNOWN_DEFAULT>
@@ -902,6 +906,10 @@ remora.kpp_convec = <UNKNOWN_DEFAULT>
 # type=bool; method=queryAdd
 remora.kpp_ddmix = <UNKNOWN_DEFAULT>
 
+# Nonlocal transport of temperature and salinity in the surface layer (ROMS ``LMD_NONLOCAL``). Needs ``kpp_surface_layer = true``.
+# type=bool; method=queryAdd
+remora.kpp_nonlocal = <UNKNOWN_DEFAULT>
+
 # Average the Richardson number horizontally (ROMS ``RI_HORAVG``). Needs ``kpp_ri_splines = false``.
 # type=bool; method=queryAdd
 remora.kpp_ri_horavg = <UNKNOWN_DEFAULT>
@@ -917,6 +925,14 @@ remora.kpp_ri_veravg = <UNKNOWN_DEFAULT>
 # Shear-instability mixing (ROMS ``LMD_RIMIX``)
 # type=bool; method=queryAdd
 remora.kpp_rimix = <UNKNOWN_DEFAULT>
+
+# Smooth the surface layer depth horizontally with a Shapiro filter (ROMS ``LMD_SHAPIRO``). Needs ``kpp_surface_layer = true``.
+# type=bool; method=queryAdd
+remora.kpp_shapiro = <UNKNOWN_DEFAULT>
+
+# Surface boundary layer (ROMS ``LMD_SKPP``)
+# type=bool; method=queryAdd
+remora.kpp_surface_layer = <UNKNOWN_DEFAULT>
 
 # How boxes are assigned to ranks
 # type=string; method=queryAdd

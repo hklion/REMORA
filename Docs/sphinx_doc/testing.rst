@@ -34,7 +34,7 @@ To run CTest on GPU, add one of the options: ``REMORA_ENABLE_CUDA``, ``REMORA_EN
 
 While performing a ``cmake -LAH ..`` command will give descriptions of every option for the CMake project. Descriptions of particular options regarding the testing suite are listed below:
 
-**REMORA_ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files
+**REMORA_ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files. The tests that compare plotfiles or check their extrema fail without it, and CMake warns when the tests are enabled with this option off
 
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
@@ -70,6 +70,91 @@ where a regex string can be used to run specific sets of tests. ``-j`` where CTe
 parallel based on how many processes each test is specified to use and fit them into the amount of cores available
 on the machine.
 Output for the last set of tests run is available in the ``Build`` directory in ``Testing/Temporary/LastTest.log``.
+
+.. _gls-closure-tests:
+
+GLS closure and level lifecycle checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R GLS_ --output-on-failure`` for the closure and regrid checks.
+``GLS_math`` checks the expanded upstream face stencil for both flow directions,
+both horizontal axes, masked gradients, and physical-edge extrapolation. It also
+checks the ``Gh`` transition, monotonicity, and the inactive denominator's zero.
+
+``GLS_correction_predictor`` uses quartic fields to distinguish upstream and
+centered flux divergence in the interior. It checks both transport directions
+and predictor time coefficients on a refined channel, where the coarse north
+face index falls inside the fine domain. ``GLS_correction_bounds`` uses 0.25 m and
+4 m layers to activate the thickness-weighted floors after horizontal and
+vertical advection.
+``GLS_correction_solve`` uses a three-interface column in which the bottom and
+middle GLS values hit the physical minimum; the upper value must reflect both
+limits during substitution. A second profile keeps the middle value above its floor
+so the bottom limit is checked independently. These manufactured-column tests use a GLS minimum
+of 1e-5 to expose the solve's result without activating the length cap. The physical
+application defaults, including the TKE minimum, are unchanged.
+The tests use an expanded upstream stencil and independently evaluated column
+equations from the ROMS closure in COAWST v3.9. The solve reference applies the
+minimum during substitution, following lines 1058 to 1063 of `gls_corstep.F
+<https://github.com/DOI-USGS/COAWST/blob/457b5819034f2b3ba33a1ced02a0f4f6c08fc262/ROMS/Nonlinear/gls_corstep.F>`_.
+MY25 uses the same GLS predictor with p=0, m=n=1.
+
+``GLS_correction_cap`` checks the physical length scale against 0.4 times total
+water depth with the cap active; ``GLS_correction_cap_disabled`` checks the existing
+opt-out. The coefficient is separate from the 0.41 von Karman constant used for other
+boundary physics. ``GLS_MY25_layout`` checks the shared
+MY25 route under tiled and untiled execution.
+
+``GLS_Seamount_layout`` advances Canuto A at a 10 s timestep and compares plotfiles
+and every checkpoint field between tiled and untiled runs. The two
+``GLS_adaptive_restart_*`` cases move the refined patch after the first step, assert
+that its layout changed and all seven turbulence fields remain finite, and compare
+all valid checkpoint values against a restart. Both lockstep and subcycling are
+covered. These short model runs retain the default turbulence minima and length cap.
+
+Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
+
+- ``GLS_regrid_lockstep`` and ``GLS_regrid_subcycle`` assert exact preservation of
+  retained turbulence fields, coarse latest-slot mapping into both new history slots,
+  and transfer of predictor values including endpoints.
+  A new patch spanning the periodic direction must have ghosts equal to their images.
+  The per-step ghost fill, given distinct constants in the two coarse history slots, must
+  put the value at the fine time (interpolated in time when subcycling, the latest in
+  lockstep) into the coarse-fine ghost cells of both fine history slots.
+- ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
+  checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
+  identical final plotfiles and valid checkpoint values, including every GLS component.
+
+These tests need no NetCDF files or gold plotfiles and run with invalid-operation traps on.
+
+Whole-run comparison with ROMS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use the ROMS code from `COAWST v3.9, commit 457b581
+<https://github.com/DOI-USGS/COAWST/tree/457b5819034f2b3ba33a1ced02a0f4f6c08fc262>`_,
+with ``GLS_MIXING`` enabled and ``K_C4ADVECTION`` disabled. This revision applies
+the GLS minimum during substitution. Match the stability function,
+closure parameters, minima and 0.4-times-depth cap. An upwelling comparison also
+needs matching gravity, vertical coordinates, advection, diffusion, wind stress,
+boundary conditions and time steps. ROMS spline vertical diffusion and viscosity
+must be disabled when comparing against REMORA's standard vertical operators.
+Use double-precision ROMS history output (``OUT_DOUBLE``).
+
+Check bathymetry and every initial field before comparing evolved output. The two
+analytic upwelling grids have different half-cell bathymetry conventions. A
+PnetCDF-enabled REMORA run can read the initial ROMS history record as both its
+``nc_grid_file_0`` and ``nc_init_file_0`` with ``ic_type=netcdf`` and
+``mask_type=none`` for this unmasked case. This preserves the unmodified ROMS grid
+and initial state. Keep the Upwelling problem selection for its analytic wind.
+
+Compare records at equal elapsed seconds, trim ROMS horizontal halo cells and
+retain the full normal extent of staggered velocity faces. Read the latest GLS
+history component from the REMORA checkpoint, rather than predictor component 2.
+Report absolute errors with units and errors relative to the ROMS field maximum.
+Run long enough for interior TKE to exceed its floor; otherwise an apparently
+close TKE comparison can miss differences in the evolving turbulence. Agreement
+of the isolated closure equations does not establish agreement of the complete
+models.
 
 Adding Tests
 ~~~~~~~~~~~~
@@ -145,7 +230,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_r_selfdiffer``
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
     to *differ* beyond 1e-11. For an option whose point is to change the answer, without a gold file: an
-    option that silently does nothing makes the runs agree.
+    option that silently does nothing makes the runs agree. The test fails if ``fcompare`` has not been
+    built, since a comparison that cannot run does not show a difference.
 
 ``add_test_restart``
     Run an input to the end with a checkpoint partway, restart a second run from the named checkpoint,
@@ -178,6 +264,14 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     Pin ``amr.n_error_buf``, ``amr.blocking_factor`` and ``amr.grid_eff`` in the input: each moves the grids
     without any tagging having changed, and ``main.cpp`` sets the first two rather than taking AMReX's
     defaults.
+
+``add_test_nc_history``, ``add_test_nc_layout``, ``add_test_nc_history_restart``
+    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` only. Compare NetCDF history files with
+    ``ncmpidiff``, which checks the headers and every value. ``add_test_nc_history`` compares the run's history file with a gold copy in
+    ``REMORA_Gold_Files/<Name>/``; a value passes if it is within 1e-11 absolute or relative.
+    ``add_test_nc_layout`` runs a case under two sets of options that change the box layout and requires
+    identical files. ``add_test_nc_history_restart`` stops a run partway with a checkpoint, restarts it,
+    and requires the history file the restart continues to end up identical to that of a continuous run.
 
 Cheap lanes are worth adding: ``remora.max_step = 0`` with ``remora.plot_int = 1`` is a legal
 initialize-and-dump run of about a second, which is enough for ``add_test_extrema`` to pin an initial

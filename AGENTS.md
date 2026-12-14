@@ -169,6 +169,10 @@ GPU and build-configuration traps that CPU builds miss:
   the test fails.
 - Register tests in `Tests/CTestList.cmake` with the existing helpers (`add_test_r`,
   `add_test_equiv`, `add_test_abort`, ...). Run `ctest -R <Name>` first, then the full suite.
+- Every test added, renamed or removed in `Tests/CTestList.cmake` needs the matching change
+  to the test lists in `Docs/sphinx_doc/testing.rst` and `Docs/sphinx_doc/RegressionTests.rst`,
+  in the same PR. Before opening or updating a PR, compare the test names it adds against
+  both files.
 - Test a new model or process through a full REMORA run, with its inputs set the way users
   set them. Fixtures fed straight from ROMS skip REMORA's input conventions, so they can't
   catch unit mismatches, and restart, alias and layout comparisons only show that a run agrees
@@ -191,9 +195,8 @@ GPU and build-configuration traps that CPU builds miss:
   code, add a regression test, or a unit test if the code is self-contained.
 - Watch for degenerate checks. Passive tracers are identically zero in several cases, open
   boundary conditions can overwrite edge faces, and some paths have no test at all: the CFL
-  timestep (every input sets `fixed_dt`), NetCDF history output, NetCDF forcing and
-  climatology, and (unless CI builds them) particles. Confirm a field is non-trivial with
-  `fextrema`, and say when a change was verified by hand.
+  timestep (every input sets `fixed_dt`) and (unless CI builds them) particles. Confirm a field
+  is non-trivial with `fextrema`, and say when a change was verified by hand.
 - State what each number measures and in what units, and check record or time alignment
   before trusting a comparison.
 
