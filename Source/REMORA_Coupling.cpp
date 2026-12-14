@@ -972,7 +972,7 @@ REMORA::apply_driver_lanes_on_finer_levels (const Vector<Vector<MultiFab*>>& lan
                 auto const& c = cover_here.const_array(mfi);
                 ParallelFor(mfi.tilebox(), [=] AMREX_GPU_DEVICE (int i, int j, int k)
                 {
-                    const Real frac = amrex::min(one, amrex::max(zero, c(i,j,k)));
+                    const Real frac = amrex::min(Real(1.0), amrex::max(Real(0.0), c(i,j,k)));
                     v(i,j,k) = frac * r(i,j,k) + (one - frac) * v(i,j,k);
                 });
             }
