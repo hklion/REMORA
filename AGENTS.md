@@ -169,6 +169,10 @@ GPU and build-configuration traps that CPU builds miss:
   the test fails.
 - Register tests in `Tests/CTestList.cmake` with the existing helpers (`add_test_r`,
   `add_test_equiv`, `add_test_abort`, ...). Run `ctest -R <Name>` first, then the full suite.
+- Every test added, renamed or removed in `Tests/CTestList.cmake` needs the matching change
+  to the test lists in `Docs/sphinx_doc/testing.rst` and `Docs/sphinx_doc/RegressionTests.rst`,
+  in the same PR. Before opening or updating a PR, compare the test names it adds against
+  both files.
 - Test a new model or process through a full REMORA run, with its inputs set the way users
   set them. Fixtures fed straight from ROMS skip REMORA's input conventions, so they can't
   catch unit mismatches, and restart, alias and layout comparisons only show that a run agrees
