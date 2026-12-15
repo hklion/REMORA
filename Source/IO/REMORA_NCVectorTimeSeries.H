@@ -67,7 +67,8 @@ public:
     void update_interpolated_to_time (double time, int lev,
                                       amrex::MultiFab* x, amrex::MultiFab* y,
                                       const amrex::Vector<amrex::Geometry>& geom,
-                                      const amrex::Vector<amrex::IntVect>& ref_ratio);
+                                      const amrex::Vector<amrex::IntVect>& ref_ratio,
+                                      bool caller_fills_ghosts = false);
 
     /** \brief One component's series, for reading it alone when the coupled driver supplies
      *         the other, which is only right when it needs no rotation */

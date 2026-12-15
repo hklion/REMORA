@@ -1963,13 +1963,13 @@ REMORA::set_smflux(int lev)
             // follows the rotation) and, outside the domain, from the boundary fill.
             ensure_stress_rho_arrays(lev);
             smflux_data_from_file->update_interpolated_to_time(model_time(t_old[lev]), lev,
-                vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get(), geom, ref_ratio);
+                vec_sustr_rho[lev].get(), vec_svstr_rho[lev].get(), geom, ref_ratio, true);
             rho_vector_to_grid_axes(lev, vec_sustr_rho, vec_svstr_rho,
                                     smflux_data_from_file->earth_frame(), lev > 0);
             average_stress_to_faces(lev, *vec_sustr_rho[lev], *vec_svstr_rho[lev]);
         } else {
             smflux_data_from_file->update_interpolated_to_time(model_time(t_old[lev]), lev,
-                vec_sustr[lev].get(), vec_svstr[lev].get(), geom, ref_ratio);
+                vec_sustr[lev].get(), vec_svstr[lev].get(), geom, ref_ratio, true);
         }
         FillPatch(lev, t_old[lev], *vec_sustr[lev], GetVecOfPtrs(vec_sustr), foextrap_periodic_bc(), BdyVars::null,0,false,false);
         FillPatch(lev, t_old[lev], *vec_svstr[lev], GetVecOfPtrs(vec_svstr), foextrap_periodic_bc(), BdyVars::null,0,false,false);
@@ -2107,10 +2107,11 @@ REMORA::set_surface_state (int lev)
 
 #ifdef REMORA_USE_NETCDF
     // Read a field for this level, then fill its ghost cells; split so that the winds can
-    // be rotated in between.
+    // be rotated in between. Every read below is followed by a FillPatch of the field.
     auto read_from_netcdf = [&](std::unique_ptr<NCTimeSeries>& data_from_file,
                                 Vector<std::unique_ptr<MultiFab>>& mf_vec) {
-        data_from_file->update_interpolated_to_time(model_time(t_old[lev]), lev, mf_vec[lev].get(), geom, ref_ratio);
+        data_from_file->update_interpolated_to_time(model_time(t_old[lev]), lev, mf_vec[lev].get(),
+                                                    geom, ref_ratio, true);
     };
     auto fill_ghosts = [&](Vector<std::unique_ptr<MultiFab>>& mf_vec) {
         FillPatch(lev, t_old[lev], *mf_vec[lev], GetVecOfPtrs(mf_vec),
@@ -2128,7 +2129,7 @@ REMORA::set_surface_state (int lev)
     const bool v_from_driver = driver_atmos_state_from_driver[AtmosState::Vwind];
     if (wind_data_from_file && !u_from_driver && !v_from_driver) {
         wind_data_from_file->update_interpolated_to_time(model_time(t_old[lev]), lev,
-            vec_uwind[lev].get(), vec_vwind[lev].get(), geom, ref_ratio);
+            vec_uwind[lev].get(), vec_vwind[lev].get(), geom, ref_ratio, true);
         rho_vector_to_grid_axes(lev, vec_uwind, vec_vwind, wind_data_from_file->earth_frame(), true);
     } else if (wind_data_from_file && u_from_driver != v_from_driver) {
         if (wind_data_from_file->earth_frame() && vec_angler[lev] != nullptr) {
@@ -2138,7 +2139,8 @@ REMORA::set_surface_state (int lev)
         }
         auto& mf_vec = u_from_driver ? vec_vwind : vec_uwind;
         wind_data_from_file->component(u_from_driver ? 1 : 0)
-            .update_interpolated_to_time(model_time(t_old[lev]), lev, mf_vec[lev].get(), geom, ref_ratio);
+            .update_interpolated_to_time(model_time(t_old[lev]), lev, mf_vec[lev].get(), geom,
+                                         ref_ratio, true);
         fill_ghosts(mf_vec);
     } else if (!wind_data_from_file) {
         if (Uwind_data_from_file && !u_from_driver) {

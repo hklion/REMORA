@@ -60,11 +60,16 @@ class NCTimeSeries
          *         and fill data for level lev
          *
          * Without save_interpolated the data go into mf_lev on every call, also for a
-         * repeated time, so the caller may change mf_lev in between. */
+         * repeated time, so the caller may change mf_lev in between.
+         *
+         * On a level above 0 the ghost cells of mf_lev that other boxes' valid cells cover are
+         * then filled from them, unless caller_fills_ghosts: a caller that fills mf_lev's ghost
+         * cells itself, right after, from mf_lev's valid cells, can skip that exchange. */
         void update_interpolated_to_time (double time, int lev,
                                           amrex::MultiFab* mf_lev,
                                           const amrex::Vector<amrex::Geometry>& geom,
-                                          const amrex::Vector<amrex::IntVect>& ref_ratio);
+                                          const amrex::Vector<amrex::IntVect>& ref_ratio,
+                                          bool caller_fills_ghosts = false);
 
         /** \brief Access interpolated data saved for a specific level */
         const amrex::MultiFab* get_interpolated_mf (int lev) const;
@@ -80,7 +85,8 @@ class NCTimeSeries
          *         level-0 records blended to l_time */
         void fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
                                const amrex::Vector<amrex::Geometry>& geom,
-                               const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time);
+                               const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
+                               bool exchange_ghosts);
 
         /** \brief Copy a level-0 record, with its ghost cells extended beyond the domain,
          *         onto the coarse boxes under a finer level */

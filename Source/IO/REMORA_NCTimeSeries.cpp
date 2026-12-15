@@ -413,12 +413,18 @@ void NCTimeSeries::Initialize() {
 }
 
 /**
- * @param time   time to interpolate to
+ * @param[in   ] time                 time to interpolate to
+ * @param[in   ] lev                  level to fill
+ * @param[inout] mf_lev               data on level lev
+ * @param[in   ] geom                 geometry of every level
+ * @param[in   ] ref_ratio            refinement ratio between each level and the next
+ * @param[in   ] caller_fills_ghosts  whether the caller fills mf_lev's ghost cells right after
  */
 void NCTimeSeries::update_interpolated_to_time (double time, int lev,
                                                 amrex::MultiFab* mf_lev,
                                                 const amrex::Vector<amrex::Geometry>& geom,
-                                                const amrex::Vector<amrex::IntVect>& ref_ratio) {
+                                                const amrex::Vector<amrex::IntVect>& ref_ratio,
+                                                bool caller_fills_ghosts) {
     BL_PROFILE("NCTimeSeries::update_interpolated_to_time()");
 
     // Wrap into [ocean_times[0], ocean_times[0]+cycle_length], which the padded time
@@ -472,7 +478,9 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
         // edge. The caller's ghost fill sets the cells beyond.
         blend_records(*mf_to_fill_lev, *mf_before, *mf_after, l_time, true);
     } else {
-        fill_finer_level(lev, *mf_to_fill_lev, geom, ref_ratio, l_time);
+        // A saved buffer is read as it is, ghost cells included
+        fill_finer_level(lev, *mf_to_fill_lev, geom, ref_ratio, l_time,
+                         save_interpolated || !caller_fills_ghosts);
     }
 }
 
@@ -572,11 +580,14 @@ NCTimeSeries::blend_records (amrex::MultiFab& dst, const amrex::MultiFab& before
  * @param[in   ] geom            geometry of every level
  * @param[in   ] ref_ratio       refinement ratio between each level and the next
  * @param[in   ] l_time          time within the series, between the records select_records chose
+ * @param[in   ] exchange_ghosts whether to fill the ghost cells other boxes' valid cells cover
+ *                               from them afterwards
  */
 void
 NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
                                 const amrex::Vector<amrex::Geometry>& geom,
-                                const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time)
+                                const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
+                                bool exchange_ghosts)
 {
     AMREX_ASSERT(lev > 0);
 
@@ -671,7 +682,9 @@ NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
                            crse_geom_nonperiodic, geom[lev], fdomain_g,
                            ratio, mapper, null_dom_bcs, 0);
 
-    mf_to_fill_lev.FillBoundary(geom[lev].periodicity());
+    if (exchange_ghosts) {
+        mf_to_fill_lev.FillBoundary(geom[lev].periodicity());
+    }
 }
 
 /**
