@@ -883,13 +883,13 @@ REMORA::driver_lane_target (int lane, int lev)
  *        current forcing mode.
  *
  * Each level's lane starts as the lane of the level below interpolated onto it, ghost cells
- * included. Where the driver's remap covers a cell of the level, the level's own remapped
- * value takes the covered fraction of it:
+ * included. The level's own remapped values then go over it. A cell the remap fully covers is
+ * simply replaced, and a cell it does not reach keeps the value from below. A cell at the edge
+ * of the source's refined patch is only partly covered, so it takes the area-weighted average
  *
  *     lane = f * remapped + (1 - f) * from below,
  *
- * so a cell the finer source does not reach keeps the value from below, and a cell at the
- * edge of the source's patch blends the two by area. The lane is then converted and masked
+ * where f is the covered fraction of the cell. The lane is then converted and masked
  * on the level as level 0's is, and is the level below for the next one. Levels the driver
  * sent nothing for are filled from the level below, as when it exchanges on level 0 only.
  */

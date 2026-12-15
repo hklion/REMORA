@@ -320,8 +320,8 @@ public:
     //! Put the driver's fluxes on one level and assemble the surface fluxes; false if a lane
     //! or a receiving field is missing
     bool apply_atmospheric_fluxes_on_level (int lev, const amrex::Vector<amrex::MultiFab*>& states);
-    //! Put the driver's lanes on the finer levels, blending each with the level below by the
-    //! remap's coverage
+    //! Put the driver's lanes on the finer levels: a level's own remapped values where the
+    //! remap covers it, the level below's elsewhere, averaged by area in partly covered cells
     void apply_driver_lanes_on_finer_levels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& lanes,
                                              const amrex::Vector<const amrex::MultiFab*>& coverage);
     //! Copy a driver lane into the field that receives it on a level
