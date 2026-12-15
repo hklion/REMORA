@@ -368,19 +368,19 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     // init_stuff reallocated the nudging coefficients the fills below may read
     init_clim_nudg_coeff(lev);
 
-    // Bathymetry and free surface first, as in MakeNewLevelFromCoarse: the boundary fills
-    // from NetCDF files read h and zeta on this level's new BoxArray.
+    // Bathymetry and free surface before every boundary fill: for every field,
+    // fill_from_bdyfiles indexes h and zeta with an MFIter over this level's new BoxArray,
+    // but h is still on the old one, and init_stuff left zeta unset. MakeNewLevelFromCoarse
+    // can set them after its 3D state fills because both are already allocated on the new
+    // BoxArray there.
     if (lev > hires_grid_level) {
         FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,0,false,false);
         FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,1,false,false);
         std::swap(tmp_h,           *vec_h[lev]);
     } else {
-        // Swap first: vec_h[lev] is still on the pre-regrid BoxArray at this point, and the
-        // branch above is what moves it onto the new one. set_bathymetry_averaged_down takes
-        // its data from vec_h_full_domain rather than from the old grids, so the old contents
-        // are not needed -- but its FillPatch uses the land masks, which init_masks has
-        // already rebuilt on the new BoxArray, so leaving vec_h[lev] on the old one mixes two
-        // BoxArrays inside REMORAPhysBCFunct.
+        // Swap first: set_bathymetry_averaged_down fills vec_h[lev] in place, so vec_h[lev]
+        // must already be on the new BoxArray. The old contents are not needed, because the
+        // data come from vec_h_full_domain.
         std::swap(tmp_h,           *vec_h[lev]);
         set_bathymetry_averaged_down(lev);
     }
