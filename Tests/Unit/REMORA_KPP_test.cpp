@@ -3,7 +3,9 @@
  * closed forms: at stability parameters zeta = kappa*dist*B/ustar^3 picked so each regime gives a
  * simple value, in the free-convection limit of zero stress, and for continuity across the
  * regime boundaries, which Large et al. chose their constants to give. Also checks the
- * double-diffusive diffusivities in each regime against their closed forms.
+ * double-diffusive diffusivities in each regime against their closed forms, and that the shape
+ * function slope at the edge of a boundary layer makes the K-profile match the value and slope
+ * of the coefficient there.
  */
 #include "REMORA_KPP.H"
 
@@ -125,6 +127,36 @@ int main ()
                             static_cast<double>(d.nu_dds));
                 ++failures;
             }
+        }
+    }
+
+    {
+        // The K-profile of lmd_skpp.F and lmd_bkpp.F at distance d from the boundary, in a layer
+        // of thickness h, under stable forcing (w evaluated at d itself):
+        // K(d) = d w(d) (1 + s G(s)), s = d/h, G = (s-2) + (3-2s) G1 + (s-1) dG1, G1 = K/(h w(h)).
+        // At the edge it must take the value and slope of the coefficient it matches. The stress
+        // is strong enough that the 1e-10 added to ustar^4 changes the slope by under 1e-4.
+        // The buoyancy fluxes give stability parameters 5*kappa*B*h/ustar^3 of 0, 0.8 and 4.
+        const double h = 20.0, K = 2.0e-3, dKdd = -2.0e-4, us = 0.05;
+        for (const double B : {0.0, 2.5e-6, 1.25e-5}) {
+            const double wh = kpp_velocity_scales(Real(h), Real(B), Real(us)).wm;
+            const double G1 = K / (h * wh);
+            const double dG1 = kpp_shape_slope(Real(K), Real(dKdd), Real(wh), Real(B), Real(us));
+            auto profile = [&] (double d) {
+                const double s = d / h;
+                const double G = (s - 2.0) + (3.0 - 2.0 * s) * G1 + (s - 1.0) * dG1;
+                return d * kpp_velocity_scales(Real(d), Real(B), Real(us)).wm * (1.0 + s * G);
+            };
+            const double e = 1.0e-4;
+            check("K-profile value at the edge", profile(h), K, 1.0e-12);
+            check("K-profile slope at the edge", (profile(h + e) - profile(h - e)) / (2.0 * e),
+                  dKdd, 1.0e-4);
+        }
+        // Limited to nonpositive values, where the coefficient grows steeply into the interior
+        if (!(kpp_shape_slope(Real(K), Real(1.0), Real(1.0e-3), Real(0.0), Real(ustar))
+              == Real(0.0))) {
+            std::printf("shape function slope not limited to nonpositive values\n");
+            ++failures;
         }
     }
 
