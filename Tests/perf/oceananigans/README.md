@@ -136,17 +136,35 @@ source Build/saul-env.sh
 module load cudatoolkit
 export MPICH_GPU_SUPPORT_ENABLED=1      # GPU buffers through MPI
 export JULIA_CUDA_MEMORY_POOL=none      # lets MPI move GPU buffers between ranks directly
+unset MPICH_GPU_IPC_ENABLED
+
+WORK=$SCRATCH/dg_bench/gpu_$SLURM_JOB_ID
+mkdir -p $WORK
+cat > $WORK/gpu_wrap.sh <<'EOF'
+#!/bin/bash
+export CUDA_VISIBLE_DEVICES=$((3-SLURM_LOCALID))
+exec "$@"
+EOF
+chmod +x $WORK/gpu_wrap.sh
+
+LAUNCH="srun -n {n} -c 32 --gpu-bind=none --cpu-bind=cores $WORK/gpu_wrap.sh"
+
 python3 Tests/perf/oceananigans/run_bench.py \
     --remora-gpu $(ls Exec/REMORA3d.gnu*.MPI.CUDA.ex) \
     --remora-extra "amrex.use_gpu_aware_mpi = 1" \
-    --gpu-launcher "srun -n {n} -c 32 --gpus-per-task=1 --cpu-bind=cores" \
-    --julia-launcher "srun -n {n} -c 32 --gpus-per-task=1 --cpu-bind=cores" \
+    --gpu-launcher "$LAUNCH" \
+    --julia-launcher "$LAUNCH" \
     --sizes 256x512x32 512x1024x32 1024x2048x32 \
-    --configs gpu gpu:2 gpu:4 --work $SCRATCH/dg_bench/gpu_$SLURM_JOB_ID
+    --configs gpu gpu:2 gpu:4 --work $WORK
 ```
 
+`gpu_wrap.sh` gives each rank one GPU, as `Tests/perf/perlmutter_phase1.sh` does. Use it with
+`--gpu-bind=none` rather than `--gpus-per-task=1`, which can stop ranks on a node from copying
+directly between their GPUs.
+
 For more than one node, raise `-N` and use `gpu:8`, `cpu:256x1` and so on. If REMORA
-hangs in its first GPU-to-GPU exchange on one node, add `export MPICH_GPU_IPC_ENABLED=0`.
+hangs in its first GPU-to-GPU exchange on one node, replace the `unset` line with
+`export MPICH_GPU_IPC_ENABLED=0`; exchanges between GPUs on a node are then slower.
 Oceananigans warns at start-up if MPI is not GPU-aware or several ranks share a GPU.
 
 Add `--compare --steps 600 --sizes 64x128x16` to a job to repeat the field comparison
