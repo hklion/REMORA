@@ -531,7 +531,7 @@ NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
-    for (amrex::MFIter mfi(*mf_interp_lev0,true); mfi.isValid(); ++mfi) {
+    for (amrex::MFIter mfi(*mf_interp_lev0, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         amrex::Box bx = mfi.growntilebox() & data_box;
 
 
@@ -611,7 +611,7 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
-        for (amrex::MFIter mfi(*mf_interp_lev0,true); mfi.isValid(); ++mfi) {
+        for (amrex::MFIter mfi(*mf_interp_lev0, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
             const amrex::Box bx = mfi.growntilebox();
             amrex::Array4<amrex::Real> a = mf_interp_lev0->array(mfi);
             const auto lo = amrex::lbound(dbx);
