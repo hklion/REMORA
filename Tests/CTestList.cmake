@@ -1365,7 +1365,7 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     # on the patch differ by about 3 % of their maximum, so 6 % is allowed.
     compose_test_input_from_file(IdealMiniGrid_ML_restart_layout
                                  ${IDEALMINIGRID_EXEC_DIR}/inputs_chapman_flather)
-    link_idealminigrid_data(IdealMiniGrid_ML_restart_layout run0 runA runB)
+    link_remora_data(IdealMiniGrid IdealMiniGrid_ML_restart_layout run0 runA runB)
     add_test_restart_layout(IdealMiniGrid_ML_restart_layout "remora_exec" "plt00010" "chk00005"
                             "chk00010" "amr.max_grid_size=4"
                             "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0.06 "Remaking level 1")
