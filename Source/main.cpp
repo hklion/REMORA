@@ -12,8 +12,6 @@
 #define REMORA_CAN_FLUSH_SUBNORMALS
 #endif
 
-std::string inputs_name = "";
-
 using namespace amrex;
 
 // In single precision, small intermediate products (e.g. velocity times metric
@@ -188,11 +186,6 @@ int main(int argc, char* argv[])
     amrex::Initialize(argc,argv,true,MPI_COMM_WORLD,add_par);
 
     set_flush_subnormals();
-
-    // Save the inputs file name for later.
-    if (!strchr(argv[1], '=')) {
-      inputs_name = argv[1];
-    }
 
     // timer for profiling
     BL_PROFILE_VAR("main()", pmain);

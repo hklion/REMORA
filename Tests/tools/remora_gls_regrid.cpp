@@ -3,8 +3,6 @@
 
 using namespace amrex;
 
-std::string inputs_name;
-
 namespace {
 void test_defaults ()
 {
@@ -126,7 +124,6 @@ int main (int argc, char* argv[])
     MPI_Init(&argc, &argv);
 #endif
     amrex::Initialize(argc, argv, true, MPI_COMM_WORLD, test_defaults);
-    inputs_name = argv[1];
     {
         REMORA model;
         model.InitData();

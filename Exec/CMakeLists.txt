@@ -14,6 +14,7 @@ if(REMORA_BUILD_EXECUTABLES AND NOT REMORA_BUILD_LIBRARY_ONLY)
   add_executable(${remora_exe_name} "")
   target_sources(${remora_exe_name}
      PRIVATE
+       ${PROJECT_SOURCE_DIR}/Source/main.cpp
        ${PROJECT_SOURCE_DIR}/Exec/REMORA_Prob.cpp
   )
   target_include_directories(${remora_exe_name} PRIVATE ${PROJECT_SOURCE_DIR}/Exec)

@@ -25,7 +25,7 @@ else()
     set(SUBSET_COMPARE_EXE ${CMAKE_CURRENT_BINARY_DIR}/remora_subset_compare${CMAKE_EXECUTABLE_SUFFIX})
 endif()
 
-# The static API archive lets this model test supply its own entry point.
+# The model test supplies its own entry point and uses the standalone problem setup.
 add_executable(remora_gls_regrid tools/remora_gls_regrid.cpp
   ${PROJECT_SOURCE_DIR}/Exec/REMORA_Prob.cpp)
 target_include_directories(remora_gls_regrid PRIVATE ${PROJECT_SOURCE_DIR}/Exec)

@@ -834,7 +834,7 @@ remora.gls_c3p = 1.0
 # type=Real; method=queryAdd
 remora.gls_cmu0 = 0.5477
 
-# Cap the turbulent length scale at kappa times the local water-column depth, as in ROMS. Applied in every cell, after the Galperin limit in stable stratification. Set to 0 to leave the length scale uncapped.
+# Cap the turbulent length scale at 0.4 times the local water-column depth, as in ROMS. Applied in every cell, after the Galperin limit in stable stratification. Set to 0 to leave the length scale uncapped.
 # type=bool; method=queryAdd
 remora.gls_length_cap = <UNKNOWN_DEFAULT>
 
@@ -898,6 +898,10 @@ remora.is_periodic = 1 1 0
 # type=string; method=queryAdd
 remora.jerlov_type = I
 
+# Bottom boundary layer (ROMS ``LMD_BKPP``)
+# type=bool; method=queryAdd
+remora.kpp_bottom_layer = <UNKNOWN_DEFAULT>
+
 # Convective mixing where the water column is statically unstable (ROMS ``LMD_CONVEC``)
 # type=bool; method=queryAdd
 remora.kpp_convec = <UNKNOWN_DEFAULT>
@@ -926,7 +930,7 @@ remora.kpp_ri_veravg = <UNKNOWN_DEFAULT>
 # type=bool; method=queryAdd
 remora.kpp_rimix = <UNKNOWN_DEFAULT>
 
-# Smooth the surface layer depth horizontally with a Shapiro filter (ROMS ``LMD_SHAPIRO``). Needs ``kpp_surface_layer = true``.
+# Smooth the boundary layer depths horizontally with a Shapiro filter (ROMS ``LMD_SHAPIRO``). Needs ``kpp_surface_layer`` or ``kpp_bottom_layer = true``.
 # type=bool; method=queryAdd
 remora.kpp_shapiro = <UNKNOWN_DEFAULT>
 
