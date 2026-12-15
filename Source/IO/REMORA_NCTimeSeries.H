@@ -71,18 +71,21 @@ class NCTimeSeries
 
         // Kernels. Public because CUDA does not allow a device lambda in a private member.
 
-        /** \brief Interpolate the records around l_time, the time within the series, into
-         *         mf_interp_lev0, reading records as needed */
-        void interpolate_lev0_to_time (double time, double l_time);
+        /** \brief Blend records before and after, the records select_records chose, to
+         *         l_time, into dst: where the file holds data on level 0, or everywhere */
+        void blend_records (amrex::MultiFab& dst, const amrex::MultiFab& before,
+                            const amrex::MultiFab& after, double l_time, bool data_box_only);
 
-        /** \brief Blend the records select_records chose to l_time, into level-0 data dst
-         *         wherever the file holds data */
-        void blend_records (amrex::MultiFab& dst, double l_time);
+        /** \brief Fill mf_to_fill_lev on level lev, above 0, interpolating in space from the
+         *         level-0 records blended to l_time */
+        void fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
+                               const amrex::Vector<amrex::Geometry>& geom,
+                               const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time);
 
-        /** \brief Fill mf_to_fill_lev on a level above 0 from mf_interp_lev0 */
-        void fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
-                                   const amrex::Vector<amrex::Geometry>& geom,
-                                   const amrex::Vector<amrex::IntVect>& ref_ratio);
+        /** \brief Copy a level-0 record, with its ghost cells extended beyond the domain,
+         *         onto the coarse boxes under a finer level */
+        void copy_extended_record (const amrex::MultiFab& record, amrex::MultiFab& patch,
+                                   const amrex::Geometry& geom0, const amrex::IntVect& send_ghost);
     private:
         /** \brief Make mf_before and mf_after the records around l_time, the time within the
          *         series, reading them as needed. time, as given, is for messages. */
@@ -153,12 +156,26 @@ class NCTimeSeries
         amrex::MultiFab* mf_before;
         /// Multifab to store data at time_after
         amrex::MultiFab* mf_after;
-        /// Multifab storing temporally interpolated data on level 0
-        amrex::MultiFab* mf_interp_lev0;
-        /// Whether mf_interp_lev0 holds data interpolated to interp_lev0_time
-        bool have_interp_lev0 = false;
-        /// Time, within the series, mf_interp_lev0 was last interpolated to
-        double interp_lev0_time = 0.0;
+        /** The level-0 records under a finer level's boxes, with the ghost cells its spatial
+         *  interpolation reads, as amrex::InterpFromCoarseLevel would gather them */
+        struct FinerLevelPatch {
+            /// The finer level's layout and cumulative refinement ratio these were made for
+            amrex::BoxArray ba;
+            amrex::DistributionMapping dm;
+            amrex::IntVect ngrow;
+            amrex::IntVect ratio;
+            /// The level-0 ghost cells the copy reads
+            amrex::IntVect send_ghost;
+            /// Copies of the records, and their blend, on the coarsened boxes of the level
+            amrex::MultiFab before;
+            amrex::MultiFab after;
+            amrex::MultiFab interp;
+            /// Time indices of the records copied into before and after
+            int i_before = -1;
+            int i_after = -1;
+        };
+        /// For each level above 0 that has been filled
+        amrex::Vector<std::unique_ptr<FinerLevelPatch>> finer_patch;
         /// Interpolated data on each requested AMR level if save_interpolated=true
         amrex::Vector<std::unique_ptr<amrex::MultiFab>> mf_interpolated_lev;
         /// Whether mf_interpolated_lev[lev] holds data at interpolated_time_lev[lev]
