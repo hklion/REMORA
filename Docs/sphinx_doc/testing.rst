@@ -38,12 +38,12 @@ While performing a ``cmake -LAH ..`` command will give descriptions of every opt
 
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
-**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid tests, which read the NetCDF files in its ``IdealMiniGrid`` directory (see :ref:`sec:ci-netcdf-data-tests`). Only that directory is needed:
+**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid, IdealRivGrid and BioToy tests, which read the NetCDF files in its ``IdealMiniGrid``, ``IdealRivGrid`` and ``BioToy`` directories (see :ref:`sec:ci-netcdf-data-tests`). Only those directories are needed:
 
 ::
 
   git clone --depth 1 --filter=blob:none --sparse https://github.com/remora-ocean/REMORA-data.git
-  git -C REMORA-data sparse-checkout set IdealMiniGrid
+  git -C REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy
 
 
 Building the Tests
@@ -277,12 +277,18 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     defaults.
 
 ``add_test_nc_history``, ``add_test_nc_layout``, ``add_test_nc_history_restart``
-    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` only. Compare NetCDF history files with
-    ``ncmpidiff``, which checks the headers and every value. ``add_test_nc_history`` compares the run's history file with a gold copy in
+    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` and ``ncmpidump`` only. Compare NetCDF
+    history files with ``ncmpidiff``, which checks the headers and every value.
+    ``add_test_nc_history`` compares the run's history file with a gold copy in
     ``REMORA_Gold_Files/<Name>/``; a value passes if it is within 1e-11 absolute or relative.
-    ``add_test_nc_layout`` runs a case under two sets of options that change the box layout and requires
-    identical files. ``add_test_nc_history_restart`` stops a run partway with a checkpoint, restarts it,
-    and requires the history file the restart continues to end up identical to that of a continuous run.
+    ``add_test_nc_layout`` runs a case under two sets of options that must not change the output, such
+    as two box layouts, and requires identical files. ``add_test_nc_history_restart`` stops a run
+    partway with a checkpoint, restarts it, and requires the history file the restart continues to end
+    up identical to that of a continuous run.
+
+``add_test_nc_times``
+    Registered in the same builds. Runs a case and requires each history file it names to hold exactly
+    the given ``ocean_time`` records, read with ``ncmpidump`` (``Tests/check_nc_times.sh``).
 
 Cheap lanes are worth adding: ``remora.max_step = 0`` with ``remora.plot_int = 1`` is a legal
 initialize-and-dump run of about a second, which is enough for ``add_test_extrema`` to pin an initial

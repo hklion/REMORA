@@ -21,15 +21,15 @@ advection floors, implicit-solve floors, and the stability limiter against indep
 reference calculations. A Seamount case checks tile independence, and moving-patch
 cases check adaptive restart in lockstep and subcycling; see :ref:`gls-closure-tests`.
 
-PnetCDF builds register 160 regression tests. They add two cases that read the
+PnetCDF builds register 164 regression tests. They add two cases that read the
 refinement grid from NetCDF (see :ref:`sec:ci-tagging-tests`) and a boundary-nudging
 check. They run seven tidal boundary tests in place of the check for the error
-raised when PnetCDF support is unavailable. Three tests check NetCDF history
+raised when PnetCDF support is unavailable. Seven tests check NetCDF history
 output (see :ref:`sec:ci-netcdf-output-tests`).
 
 PnetCDF builds configured with ``-DREMORA_DATA_DIR=<path>``, a checkout of
-`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add twelve more that read its
-IdealMiniGrid files (see :ref:`sec:ci-netcdf-data-tests`).
+`REMORA-data <https://github.com/remora-ocean/REMORA-data>`_, add eighteen more that read its
+IdealMiniGrid, IdealRivGrid and BioToy files (see :ref:`sec:ci-netcdf-data-tests`).
 
 The unit tests include ``DateClock``, ``LatLonRegrid``, ``BoundaryInterp``, ``StaggeredBilinear``,
 ``KPP``, ``Shortwave``, ``BiologyInterface``, ``TideMath`` and ``GLS_math``.
@@ -829,15 +829,50 @@ compare the final plotfile against a stored reference.
 |                                 |          | the continuous run's plotfile to 6 % of each maximum    |
 +---------------------------------+----------+---------------------------------------------------------+
 
+The IdealRivGrid tests read rivers, along with the grid, initial state and boundary data, from
+REMORA-data's ``IdealRivGrid`` directory: five sources of fresh water in an ocean of uniform
+temperature and salinity that stays at rest without them. They are registered when
+``REMORA_DATA_DIR`` holds that directory, which the PnetCDF PR workflow also clones. Each runs
+``Exec/IdealRivGrid/inputs`` for 100 steps. The rivers are as warm as the ocean, so these tests do
+not check that river temperature is read.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | n_cell   | Covers                                                  |
++=================================+==========+=========================================================+
+| IdealRivGrid                    | 10 16 20 | rivers from a file, against a stored reference          |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealRivGrid_restart            | 10 16 20 | a restart from step 50 reproduces the continuous run    |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealRivGrid_no_rivers          | 10 16 20 | turning the rivers off with ``remora.do_rivers=false``  |
+|                                 |          | changes the answer                                      |
++---------------------------------+----------+---------------------------------------------------------+
+
+The BioToy tests run ``Exec/BioToy/inputs``, Fennel biology with carbon, denitrification and
+sediment, on REMORA-data's ``BioToy`` files: the grid, the initial state including the biology
+tracers, and bulk-flux forcing that varies only in time. They are registered when
+``REMORA_DATA_DIR`` holds that directory, which the PnetCDF PR workflow also clones.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | n_cell   | Covers                                                  |
++=================================+==========+=========================================================+
+| BioToy                          | 4 4 30   | 100 steps, against a stored reference                   |
++---------------------------------+----------+---------------------------------------------------------+
+| BioToy_restart                  | 4 4 30   | a restart from step 50 reproduces the continuous run    |
++---------------------------------+----------+---------------------------------------------------------+
+| BioToy_init                     | 4 4 30   | the initial temperature, salinity and Fennel tracers    |
+|                                 |          | have the extrema of the initial-state file              |
++---------------------------------+----------+---------------------------------------------------------+
+
 .. _sec:ci-netcdf-output-tests:
 
 NetCDF output tests
 -------------------
 
-These write the masked ``DogboneAnalytic_maskring`` case as a NetCDF history file
-(``remora.plotfile_type = netcdf``) with three records, at steps 0, 5 and 10, and compare history
-files with PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build where CMake
-finds ``ncmpidiff``, and need no REMORA-data files.
+These write the masked ``DogboneAnalytic_maskring`` case, or a version of the two-level
+``DogboneAnalytic_MLmask_rr2`` case with moving water, as NetCDF history files
+(``remora.plotfile_type = netcdf``). All but ``DogboneAnalytic_nc_chunks`` compare history files with
+PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build where CMake finds
+``ncmpidiff`` and ``ncmpidump``, and need no REMORA-data files.
 
 +------------------------------------+----------+------------------------------------------------------+
 | Test                               | nx ny nz | What it asserts                                      |
@@ -851,6 +886,22 @@ finds ``ncmpidiff``, and need no REMORA-data files.
 | DogboneAnalytic_nc_history_restart | 42 15 16 | a run restarted from its step-5 checkpoint continues |
 |                                    |          | the history file at the right record and ends with   |
 |                                    |          | the continuous run's file                            |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_plot_int_time   | 42 15 16 | over 15 steps, output every 30 s of model time       |
+|                                    |          | (``remora.plot_int_time``) writes the same file as   |
+|                                    |          | output every 5 steps of 6 s                          |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_nc_chunks          | 42 15 16 | with ``remora.chunk_history_file`` and two records   |
+|                                    |          | to a file, 15 steps write the records at 0 and 30 s  |
+|                                    |          | to the first file and those at 60 and 90 s to the    |
+|                                    |          | second (``ocean_time`` read with ``ncmpidump``)      |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_ML_nc_history      | 42 15 4  | the refined level's file, which covers the whole     |
+|                                    |          | domain at that level's resolution with the cells     |
+|                                    |          | the patch misses filled, matches a stored reference  |
++------------------------------------+----------+------------------------------------------------------+
+| DogboneAnalytic_ML_nc_history_mgs8 | 42 15 4  | splitting both levels into boxes of at most 8 cells  |
+|                                    |          | a side leaves the refined level's file unchanged     |
 +------------------------------------+----------+------------------------------------------------------+
 
 

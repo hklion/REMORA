@@ -101,12 +101,12 @@ jobs:
         restore-keys: |
              ccache-${{ github.workflow }}-${{ github.job }}-git-
 
-    # The IdealMiniGrid regression tests read their NetCDF files from REMORA-data
+    # Some regression tests read their NetCDF files from REMORA-data
     - name: Get REMORA-data
       run: |
         git clone --depth 1 --filter=blob:none --sparse \
           https://github.com/remora-ocean/REMORA-data.git ${{runner.workspace}}/REMORA-data
-        git -C ${{runner.workspace}}/REMORA-data sparse-checkout set IdealMiniGrid
+        git -C ${{runner.workspace}}/REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy
 
     - name: Configure CMake
       run: |

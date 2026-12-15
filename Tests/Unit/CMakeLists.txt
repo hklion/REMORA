@@ -161,8 +161,7 @@ if (REMORA_ENABLE_PNETCDF)
   set_tests_properties(TidalBoundaryReader PROPERTIES TIMEOUT 60 PROCESSORS 2 LABELS "unit")
 endif ()
 
-# Build the native biology interface independently of the optional Fortran
-# oracle. Linking all remora_srclib objects would also bring in main.cpp.
+# Build the native biology interface independently of the optional Fortran oracle.
 add_executable(remora_biology_tests
   REMORA_Biology_test.cpp
   ${PROJECT_SOURCE_DIR}/Source/Biology/REMORA_Biology.cpp

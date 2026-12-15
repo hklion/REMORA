@@ -17,7 +17,6 @@
 #include "REMORA.H"
 #include "REMORA_DateClock.H"
 #include "REMORA_NCInterface.H"
-#include "REMORA_NCPlotFile.H"
 #include "REMORA_IndexDefines.H"
 
 using namespace amrex;

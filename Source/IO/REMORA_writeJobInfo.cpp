@@ -1,7 +1,6 @@
 #include <REMORA.H>
+#include <AMReX.H>
 #include <AMReX_buildInfo.H>
-
-extern std::string inputs_name;
 
 void
 REMORA::writeJobInfo(const std::string& dir) const
@@ -23,7 +22,11 @@ REMORA::writeJobInfo(const std::string& dir) const
   jobInfoFile << " REMORA Job Information\n";
   jobInfoFile << PrettyLine;
 
-  jobInfoFile << "inputs file: " << inputs_name << "\n\n";
+  auto input_file = amrex::get_command_argument(1);
+  if (input_file.find('=') != std::string::npos) {
+    input_file.clear();
+  }
+  jobInfoFile << "inputs file: " << input_file << "\n\n";
 
   jobInfoFile << "number of MPI processes: "
               << amrex::ParallelDescriptor::NProcs() << "\n";
