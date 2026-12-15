@@ -75,11 +75,19 @@ class NCTimeSeries
          *         mf_interp_lev0, reading records as needed */
         void interpolate_lev0_to_time (double time, double l_time);
 
-        /** \brief Fill mf_to_fill_lev on level lev from mf_interp_lev0 */
+        /** \brief Blend the records select_records chose to l_time, into level-0 data dst
+         *         wherever the file holds data */
+        void blend_records (amrex::MultiFab& dst, double l_time);
+
+        /** \brief Fill mf_to_fill_lev on a level above 0 from mf_interp_lev0 */
         void fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
                                    const amrex::Vector<amrex::Geometry>& geom,
                                    const amrex::Vector<amrex::IntVect>& ref_ratio);
     private:
+        /** \brief Make mf_before and mf_after the records around l_time, the time within the
+         *         series, reading them as needed. time, as given, is for messages. */
+        void select_records (double time, double l_time);
+
         /** \brief Read in data from file at time index itime and fill into mf */
         void read_in_at_time (amrex::MultiFab* mf, int itime);
 

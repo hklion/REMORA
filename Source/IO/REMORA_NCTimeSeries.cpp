@@ -445,7 +445,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
         return;
     }
 
-    if (!have_interp_lev0 || interp_lev0_time != l_time) {
+    if (lev > 0 && (!have_interp_lev0 || interp_lev0_time != l_time)) {
         interpolate_lev0_to_time(time, l_time);
     }
 
@@ -471,6 +471,14 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
 
     last_updated_lev = lev;
 
+    if (lev == 0) {
+        // Level 0 takes the blend directly, in the cells it sets: the domain and the ring the
+        // file holds outside a non-nodal edge. The caller's ghost fill sets the cells beyond.
+        select_records(time, l_time);
+        blend_records(*mf_to_fill_lev, l_time);
+        return;
+    }
+
     fill_level_from_lev0(lev, mf_to_fill_lev, geom, ref_ratio);
 }
 
@@ -480,6 +488,20 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
  */
 void
 NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
+{
+    select_records(time, l_time);
+    blend_records(*mf_interp_lev0, l_time);
+
+    have_interp_lev0 = true;
+    interp_lev0_time = l_time;
+}
+
+/**
+ * @param[in   ] time    time to interpolate to, as given, for messages
+ * @param[in   ] l_time  that time within the series, wrapped into one cycle for a cycling series
+ */
+void
+NCTimeSeries::select_records (double time, double l_time)
 {
     // Figure out time index:
     int i_time_before_old = i_time_before;
@@ -517,7 +539,15 @@ NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
         read_in_at_time(mf_after,  i_time_after);
         read_in_at_time(mf_before, i_time_before);
     }
+}
 
+/**
+ * @param[inout] dst     level-0 data, laid out like the records
+ * @param[in   ] l_time  time within the series, between the records select_records chose
+ */
+void
+NCTimeSeries::blend_records (amrex::MultiFab& dst, double l_time)
+{
     // Both differences are small, so Real holds them even when the times do not.
     const amrex::Real dt = static_cast<amrex::Real>(time_after - time_before);
     const amrex::Real time_since_before = static_cast<amrex::Real>(l_time - time_before);
@@ -525,19 +555,15 @@ NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
     // Fill everywhere the file holds data: the domain plus the ROMS ring outside a non-nodal
     // edge. That includes every ghost cell inside the domain, which the FillPatch after this would
     // refill with the same values from the neighbouring box, except where no box is there
-    // (remora.drop_dry_boxes): those cells would otherwise keep whatever mf_interp_lev0 held.
+    // (remora.drop_dry_boxes): those cells would otherwise keep whatever dst held.
     const amrex::Box data_box = lev0_data_box();
 
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
-    for (amrex::MFIter mfi(*mf_interp_lev0, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-        amrex::Box bx = mfi.growntilebox() & data_box;
-
-
-        // Temporal interpolation is done once on level 0.
-        amrex::MultiFab* mf_to_fill = mf_interp_lev0;
-        amrex::Array4<amrex::Real> to_fill = mf_to_fill->array(mfi);
+    for (amrex::MFIter mfi(dst, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const amrex::Box bx = mfi.growntilebox() & data_box;
+        amrex::Array4<amrex::Real> to_fill = dst.array(mfi);
         amrex::Array4<const amrex::Real> before = mf_before->const_array(mfi);
         amrex::Array4<const amrex::Real> after  = mf_after->const_array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
@@ -545,9 +571,6 @@ NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
             to_fill(i,j,k) = before(i,j,k) + time_since_before * (after(i,j,k) - before(i,j,k)) / dt;
         });
     }
-
-    have_interp_lev0 = true;
-    interp_lev0_time = l_time;
 }
 
 /**
@@ -561,24 +584,7 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
                                     const amrex::Vector<amrex::Geometry>& geom,
                                     const amrex::Vector<amrex::IntVect>& ref_ratio)
 {
-    if (lev == 0) {
-        // Only the cells the time interpolation sets: the domain and the ring the file holds
-        // outside a non-nodal edge. The caller's ghost fill sets the cells beyond them.
-        const amrex::Box data_box = lev0_data_box();
-#ifdef AMREX_USE_OMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
-        for (amrex::MFIter mfi(*mf_to_fill_lev, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-            const amrex::Box bx = mfi.growntilebox() & data_box;
-            amrex::Array4<amrex::Real> dst = mf_to_fill_lev->array(mfi);
-            amrex::Array4<const amrex::Real> src = mf_interp_lev0->const_array(mfi);
-            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
-            {
-                dst(i,j,k) = src(i,j,k);
-            });
-        }
-        return;
-    }
+    AMREX_ASSERT(lev > 0);
 
     amrex::PhysBCFunctNoOp null_bc_for_fill;
     amrex::Vector<amrex::BCRec> null_dom_bcs(1);
@@ -602,8 +608,8 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
     // non-periodic side, then fill the ghost cells across a periodic edge from the cells they
     // image. EnforcePeriodicity reads ghost cells too, so a cell that is both beyond a
     // periodic edge and outside a wall gets its image's (already extended) value, and every
-    // ghost cell then agrees with its periodic image. Only the copy used here is changed;
-    // level 0 itself returned above.
+    // ghost cell then agrees with its periodic image. Level 0 takes its blend directly, so
+    // only this copy for the finer levels is changed.
     {
         const amrex::Box dbx = lev0_data_box();
         const bool per_x = geom[0].isPeriodic(0);
@@ -627,7 +633,7 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
         }
         mf_interp_lev0->EnforcePeriodicity(geom[0].periodicity());
         // Across a periodic edge that replaced the ring the file holds with its periodic
-        // image, so level 0 needs the time interpolation redone before it copies again
+        // image, so the blend is redone before the next use
         have_interp_lev0 = false;
     }
 
