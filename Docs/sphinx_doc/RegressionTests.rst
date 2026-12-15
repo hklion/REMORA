@@ -780,8 +780,8 @@ NetCDF files in REMORA-data's ``IdealMiniGrid`` directory. They are registered o
 builds whose ``REMORA_DATA_DIR`` holds that directory; the PnetCDF PR workflow makes a sparse
 clone of it. Each test is an input from ``Exec/IdealMiniGrid`` with the additions in its test
 directory, and runs 100 steps, as in the nightly suite, unless the table says otherwise. All but
-``IdealMiniGrid_restart`` and ``IdealMiniGridClim_ML`` compare the final plotfile against a
-stored reference.
+``IdealMiniGrid_restart``, ``IdealMiniGridClim_ML`` and ``IdealMiniGrid_ML_restart_layout``
+compare the final plotfile against a stored reference.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | n_cell   | Covers                                                  |
@@ -820,6 +820,12 @@ stored reference.
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGrid_synth_hires       | 10 10 4  | grid and initial state read on level 1 and averaged     |
 |                                 |          | down (``inputs_synth_hires``)                           |
++---------------------------------+----------+---------------------------------------------------------+
+| IdealMiniGrid_ML_restart_layout | 10 16 20 | a refined patch on the West boundary, with Flather      |
+|                                 |          | boundaries (``inputs_chapman_flather``), restarted from |
+|                                 |          | step 5 twice with smaller boxes and remade on them at   |
+|                                 |          | the first regrid; 10 steps, and the two restarted runs  |
+|                                 |          | must agree                                              |
 +---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-netcdf-output-tests:

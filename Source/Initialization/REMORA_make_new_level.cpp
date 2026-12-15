@@ -368,12 +368,33 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     // init_stuff reallocated the nudging coefficients the fills below may read
     init_clim_nudg_coeff(lev);
 
+    // Bathymetry and free surface first, as in MakeNewLevelFromCoarse: the boundary fills
+    // from NetCDF files read h and zeta on this level's new BoxArray.
+    if (lev > hires_grid_level) {
+        FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,0,false,false);
+        FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,1,false,false);
+        std::swap(tmp_h,           *vec_h[lev]);
+    } else {
+        // Swap first: vec_h[lev] is still on the pre-regrid BoxArray at this point, and the
+        // branch above is what moves it onto the new one. set_bathymetry_averaged_down takes
+        // its data from vec_h_full_domain rather than from the old grids, so the old contents
+        // are not needed -- but its FillPatch uses the land masks, which init_masks has
+        // already rebuilt on the new BoxArray, so leaving vec_h[lev] on the old one mixes two
+        // BoxArrays inside REMORAPhysBCFunct.
+        std::swap(tmp_h,           *vec_h[lev]);
+        set_bathymetry_averaged_down(lev);
+    }
+
+    FillPatch(lev, time, tmp_Zt_avg1_new, GetVecOfPtrs(vec_Zt_avg1), zeta_bc(), BdyVars::null,0,true,false);
+    std::swap(tmp_Zt_avg1_new, *vec_Zt_avg1[lev]);
+    bool apply_eminusp = false;
+    set_zeta_to_Ztavg(lev,apply_eminusp);
+
     // This will fill the temporary MultiFabs with data from previous fine data as well as coarse where needed
     FillPatch(lev, time, tmp_cons_new, cons_new, BCVars::cons_bc, BdyVars::t,0,true,false,0,0,zero,tmp_cons_new);
     FillPatch(lev, time, tmp_xvel_new, xvel_new, xvel_bc(), BdyVars::u,0,true,false,0,0,zero,tmp_xvel_new);
     FillPatch(lev, time, tmp_yvel_new, yvel_new, yvel_bc(), BdyVars::v,0,true,false,0,0,zero,tmp_yvel_new);
     FillPatch(lev, time, tmp_zvel_new, zvel_new, zvel_bc(), BdyVars::null,0,true,false);
-    FillPatch(lev, time, tmp_Zt_avg1_new, GetVecOfPtrs(vec_Zt_avg1), zeta_bc(), BdyVars::null,0,true,false);
 
     for (int icomp=0; icomp<3; icomp++) {
         FillPatch(lev, time, tmp_ubar_new, GetVecOfPtrs(vec_ubar), ubar_bc(), bdy_ubar(), icomp,false,false);
@@ -405,29 +426,12 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     std::swap(tmp_yvel_old, *yvel_old[lev]);
     std::swap(tmp_zvel_new, *zvel_new[lev]);
     std::swap(tmp_zvel_old, *zvel_old[lev]);
-    std::swap(tmp_Zt_avg1_new, *vec_Zt_avg1[lev]);
     std::swap(tmp_ubar_new,    *vec_ubar[lev]);
     std::swap(tmp_vbar_new,    *vec_vbar[lev]);
     std::swap(tmp_ru_new,    *vec_ru[lev]);
     std::swap(tmp_rv_new,    *vec_rv[lev]);
     std::swap(tmp_ru2d_new,    *vec_ru2d[lev]);
     std::swap(tmp_rv2d_new,    *vec_rv2d[lev]);
-
-    // Handle bathymetry separately
-    if (lev > hires_grid_level) {
-        FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,0,false,false);
-        FillPatch(lev, time, tmp_h, GetVecOfPtrs(vec_h), foextrap_periodic_bc(), BdyVars::null,1,false,false);
-        std::swap(tmp_h,           *vec_h[lev]);
-    } else {
-        // Swap first: vec_h[lev] is still on the pre-regrid BoxArray at this point, and the
-        // branch above is what moves it onto the new one. set_bathymetry_averaged_down takes
-        // its data from vec_h_full_domain rather than from the old grids, so the old contents
-        // are not needed -- but its FillPatch uses the land masks, which init_masks has
-        // already rebuilt on the new BoxArray, so leaving vec_h[lev] on the old one mixes two
-        // BoxArrays inside REMORAPhysBCFunct.
-        std::swap(tmp_h,           *vec_h[lev]);
-        set_bathymetry_averaged_down(lev);
-    }
 
     t_new[lev] = time;
     t_old[lev] = time - bogus_large_value;
@@ -437,8 +441,6 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     init_set_vmix(lev, true, time, old_gls);
     set_hmixcoef(lev);
     set_coriolis(lev);
-    bool apply_eminusp = false;
-    set_zeta_to_Ztavg(lev,apply_eminusp);
 
 #ifdef REMORA_USE_NETCDF
     if (solverChoice.do_rivers) {

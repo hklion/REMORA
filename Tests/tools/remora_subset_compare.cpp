@@ -11,10 +11,10 @@
  * Plotfiles by default: every variable of the first file, which the second must also hold, on
  * every level. With --chk, two checkpoint directories: every MultiFab under Level_<n>/ of the
  * first (cons, velocities, barotropic fields, free surface, mixing coefficients, ...), which
- * the second must also hold. Only level 0 may leave cells out; finer levels must have the same
- * BoxArray in both. With the default tolerance of zero every value must have the same bit
- * pattern in both (so -0 and +0 differ, and a NaN agrees only with the same NaN); with
- * --abs_tol or --rel_tol values are compared numerically and any NaN fails. Prints
+ * the second must also hold. Only level 0 may leave cells out; finer levels must cover the same
+ * cells in both, in boxes that may differ. With the default tolerance of zero every value must
+ * have the same bit pattern in both (so -0 and +0 differ, and a NaN agrees only with the same
+ * NaN); with --abs_tol or --rel_tol values are compared numerically and any NaN fails. Prints
  * "SUBSET AGREE" and exits 0 on success; fails when nothing was compared.
  */
 #include <AMReX.H>
@@ -42,9 +42,9 @@ bool compare_mf (const std::string& what, int lev, const MultiFab& a, const Mult
         Print() << "  " << what << ": component count or index type differs\n";
         return false;
     }
-    if (lev > 0 && a.boxArray() != b_in.boxArray()) {
-        Print() << "  " << what << ": the BoxArrays of level " << lev << " differ; only level 0"
-                << " may leave cells out\n";
+    if (lev > 0 && !a.boxArray().contains(b_in.boxArray())) {
+        Print() << "  " << what << ": level " << lev << " of the second file covers cells the"
+                << " first does not; only level 0 may leave cells out\n";
         return false;
     }
     BoxArray need = a.boxArray();
