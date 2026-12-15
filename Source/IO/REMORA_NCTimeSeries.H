@@ -64,7 +64,9 @@ class NCTimeSeries
          *
          * On a level above 0 the ghost cells of mf_lev that other boxes' valid cells cover are
          * then filled from them, unless caller_fills_ghosts: a caller that fills mf_lev's ghost
-         * cells itself, right after, from mf_lev's valid cells, can skip that exchange. */
+         * cells itself, right after, from mf_lev's valid cells, can skip that exchange. With
+         * save_interpolated the saved buffer is filled instead of mf_lev, and its ghost cells
+         * are always exchanged; the flag then has no effect. */
         void update_interpolated_to_time (double time, int lev,
                                           amrex::MultiFab* mf_lev,
                                           const amrex::Vector<amrex::Geometry>& geom,
