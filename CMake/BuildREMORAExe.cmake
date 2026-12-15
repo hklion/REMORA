@@ -98,6 +98,17 @@ function(build_remora_lib remora_lib_name)
     target_compile_definitions(${remora_lib_name} PUBLIC REMORA_USE_BIOLOGY_DIAG)
   endif()
 
+  # GCC 13.3 miscompiles the reflecting sides of impose_cons_bcs when it unswitches the loop on
+  # the boundary type (GCC PR 109934, fixed in 13.4): the mirrored values are never stored.
+  # Source/BoundaryConditions/Make.package does the same for GNU make.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+     AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.3
+     AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13.4)
+    set_property(SOURCE ${SRC_DIR}/BoundaryConditions/REMORA_BoundaryConditions_cons.cpp
+                 APPEND PROPERTY COMPILE_OPTIONS
+                 $<$<COMPILE_LANGUAGE:CXX>:-fno-unswitch-loops>)
+  endif()
+
   if((NOT REMORA_BUILD_EXECUTABLES) OR REMORA_BUILD_LIBRARY_ONLY)
     # In library-only superbuild mode, archive extraction + weak amrex_probinit
     # requires a forced reference path (see REMORA.cpp/REMORA_Prob.cpp link anchor).

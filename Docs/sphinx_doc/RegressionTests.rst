@@ -690,6 +690,10 @@ assertion is that they agree and neither needs a stored reference.
 |                                 |          |                                                         |
 |                                 |          | since both give the tangential component ``foextrap``   |
 +---------------------------------+----------+---------------------------------------------------------+
+| BC_symmetry                     | 81 81 16 | symmetry sides and periodic sides give the same answer  |
+|                                 |          |                                                         |
+|                                 |          | for a diffusing tracer bump centred in the domain       |
++---------------------------------+----------+---------------------------------------------------------+
 | BC_flather_no_zeta_data         | 54 108 4 | a Flather side whose ``zeta`` condition reads no        |
 |                                 |          |                                                         |
 |                                 |          | boundary file data is rejected, naming the side         |

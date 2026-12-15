@@ -3,6 +3,15 @@ CEXE_sources += REMORA_BoundaryConditions_yvel.cpp
 CEXE_sources += REMORA_BoundaryConditions_zvel.cpp
 CEXE_sources += REMORA_BoundaryConditions_cons.cpp
 
+# GCC 13.3 miscompiles the reflecting sides of impose_cons_bcs when it unswitches the loop on
+# the boundary type (GCC PR 109934, fixed in 13.4): the mirrored values are never stored.
+# CMake/BuildREMORAExe.cmake does the same for CMake. nvcc does not take the option.
+ifeq ($(gcc_major_version).$(gcc_minor_version),13.3)
+ifneq ($(USE_CUDA),TRUE)
+%/REMORA_BoundaryConditions_cons.o: EXTRACXXFLAGS += -fno-unswitch-loops
+endif
+endif
+
 ifeq ($(USE_PNETCDF), TRUE)
 CEXE_sources += REMORA_BoundaryConditions_netcdf.cpp
 endif
