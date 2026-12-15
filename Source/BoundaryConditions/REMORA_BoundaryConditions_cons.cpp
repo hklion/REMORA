@@ -1,7 +1,28 @@
 #include "AMReX_PhysBCFunct.H"
 #include <REMORA_PhysBCFunct.H>
 
+#include <limits>
+
 using namespace amrex;
+
+namespace {
+/**
+ * Whether the y-boundary pass of impose_cons_bcs replaces ghost cell row j of a component with
+ * BCRec bc, setting it from a cell inside the domain or from none, without reading the value
+ * the x pass wrote there. Ghost rows j <= j_lo and j >= j_hi are those the y pass sets;
+ * orlanski_rad does not count, as it copies the first of them.
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool y_pass_replaces (int j, int j_lo, int j_hi, const BCRec& bc)
+{
+    auto replaces = [] (int t) {
+        return t == REMORABCType::foextrap || t == REMORABCType::clamped ||
+               t == REMORABCType::chapman || t == REMORABCType::orlanski_rad_nudge ||
+               t == REMORABCType::reflect_even || t == REMORABCType::reflect_odd;
+    };
+    return (j <= j_lo && replaces(bc.lo(1))) || (j >= j_hi && replaces(bc.hi(1)));
+}
+}
 
 /**
  * @param[inout] dest_arr      data on which to apply BCs
@@ -191,10 +212,16 @@ void REMORAPhysBCFunct::impose_cons_bcs (const Array4<Real>& dest_arr, const Box
 
     // Next do ghost cells in x-direction but not reaching out in y
     // The corners we miss here will be covered in the y-loop below or by periodicity
+    // Corner cells the y pass replaces are skipped here: the cells these copies would read
+    // there are y ghost cells that pass has not filled yet.
+    const bool y_pass = !is_periodic_in_y or bccomp == BCVars::foextrap_bc(m_ncons);
+    const int j_lo_ghost = y_pass ? dom_lo.y-1-n_not_fill : std::numeric_limits<int>::lowest();
+    const int j_hi_ghost = y_pass ? dom_hi.y+1+n_not_fill : std::numeric_limits<int>::max();
     if (!is_periodic_in_x or bccomp == BCVars::foextrap_bc(m_ncons))
     {
         // Populate ghost cells on lo-x and hi-x domain boundaries
         ParallelFor(bx_xlo & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+                if (y_pass_replaces(j, j_lo_ghost, j_hi_ghost, bc_ptr[n])) { return; }
                 const int bcc = bccomp + n;
                 const bool masked = (bcc < ncons_wall || bcc == zeta_bccomp)
                                     && mskr.contains(i,j,0);
@@ -211,6 +238,7 @@ void REMORAPhysBCFunct::impose_cons_bcs (const Array4<Real>& dest_arr, const Box
                 }
             },
             bx_xhi & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+                if (y_pass_replaces(j, j_lo_ghost, j_hi_ghost, bc_ptr[n])) { return; }
                 const int bcc = bccomp + n;
                 const bool masked = (bcc < ncons_wall || bcc == zeta_bccomp)
                                     && mskr.contains(i,j,0);

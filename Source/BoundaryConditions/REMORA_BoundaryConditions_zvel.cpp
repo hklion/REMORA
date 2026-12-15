@@ -54,6 +54,19 @@ void REMORAPhysBCFunct::impose_zvel_bcs (const Array4<Real>& dest_arr, const Box
     {
         Box bx_xlo(bx);  bx_xlo.setBig  (0,dom_lo.x-1);
         Box bx_xhi(bx);  bx_xhi.setSmall(0,dom_hi.x+1);
+        // Leave out the corners the y pass below replaces without reading them: the cells these
+        // copies would read there are y ghost cells that pass has not filled yet.
+        if (!is_periodic_in_y or bccomp == BCVars::foextrap_bc(m_ncons)) {
+            auto replaces = [] (int t) {
+                return t == REMORABCType::ext_dir || t == REMORABCType::foextrap ||
+                       t == REMORABCType::clamped || t == REMORABCType::reflect_even ||
+                       t == REMORABCType::reflect_odd;
+            };
+            for (Box* b : {&bx_xlo, &bx_xhi}) {
+                if (replaces(bcr.lo(1))) { b->setSmall(1, std::max(b->smallEnd(1), dom_lo.y)); }
+                if (replaces(bcr.hi(1))) { b->setBig  (1, std::min(b->bigEnd(1),   dom_hi.y)); }
+            }
+        }
         ParallelFor(
             bx_xlo, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
                 const bool land = masked_var && mskr.contains(i,j,0) && mskr(i,j,0) == Real(0.0);
