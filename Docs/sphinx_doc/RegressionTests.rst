@@ -824,8 +824,9 @@ compare the final plotfile against a stored reference.
 | IdealMiniGrid_ML_restart_layout | 10 16 20 | a refined patch on the West boundary, with Flather      |
 |                                 |          | boundaries (``inputs_chapman_flather``), restarted from |
 |                                 |          | step 5 twice with smaller boxes and remade on them at   |
-|                                 |          | the first regrid; 10 steps, and the two restarted runs  |
-|                                 |          | must agree                                              |
+|                                 |          | the first regrid; 10 steps; the two restarted runs must |
+|                                 |          | agree bitwise in the plotfile and checkpoint, and match |
+|                                 |          | the continuous run's plotfile to 6 % of each maximum    |
 +---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-netcdf-output-tests:

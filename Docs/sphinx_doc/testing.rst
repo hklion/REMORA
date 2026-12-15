@@ -238,12 +238,15 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     and require the two final plotfiles to agree: a restart must continue the run it was saved from.
 
 ``add_test_restart_layout``
-    Run an input to write the named checkpoint, restart from it twice under two sets of options that
-    give the restarted runs different box layouts, and require the two final plotfiles to agree cell by
-    cell, with ``remora_subset_compare``. The refined levels may be split into different boxes but must
-    cover the same cells. Both restarted runs' logs must contain a given substring, to show the options
+    Run an input to its end with a checkpoint partway, and restart from the named checkpoint twice under
+    two sets of options that give the restarted runs different box layouts. The two restarted runs must
+    agree bitwise, cell by cell, in the final plotfile and in every field of the final checkpoint, with
+    ``remora_subset_compare``. The refined levels may be split into different boxes but must cover the
+    same cells. The first restarted run must also match the continuous run's plotfile to a given
+    tolerance, relative to each variable's largest magnitude on each level, to catch an error that is the
+    same on both layouts. Both restarted runs' logs must contain a given substring, to show the options
     took effect. For a restart that remakes a level on new boxes, which resets its time history and so
-    cannot match the continuous run.
+    matches the continuous run only loosely.
 
 ``add_test_0``
     Require the final plotfile to equal ``plt00000`` to 1e-14. For a case whose exact solution is rest.

@@ -378,20 +378,23 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
     )
 endfunction(add_test_layout)
 
-# Run the input to write CHKFILE, restart from it twice, under OPTIONS_A and under OPTIONS_B,
-# which give the restarted runs different box layouts, and require the same answer cell by cell
-# (remora_subset_compare). The finer levels may be split into different boxes but must cover
-# the same cells. LOG_SUBSTRING is plain text both restarted runs' output must contain, to show
-# the options took effect.
-function(add_test_restart_layout TEST_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A OPTIONS_B
-         LOG_SUBSTRING)
+# Run the input to its end, writing CHKFILE partway, and restart from CHKFILE twice, under
+# OPTIONS_A and under OPTIONS_B, which give the restarted runs different box layouts. The two
+# restarted runs must agree bitwise, cell by cell, in PLTFILE and in every MultiFab of the final
+# checkpoint FINAL_CHKFILE (remora_subset_compare). The finer levels may be split into different
+# boxes but must cover the same cells. An error that does not depend on the layout leaves the
+# two in agreement, so the first must also match the continuous run's PLTFILE, to within
+# CONTINUOUS_RTOL times the largest magnitude of each variable on each level. LOG_SUBSTRING is
+# plain text both restarted runs' output must contain, to show the options took effect.
+function(add_test_restart_layout TEST_NAME TEST_EXE PLTFILE CHKFILE FINAL_CHKFILE OPTIONS_A
+         OPTIONS_B CONTINUOUS_RTOL LOG_SUBSTRING)
 
     setup_test()
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
-    set(RESTART "${RUNTIME_OPTIONS} remora.restart=../run0/${CHKFILE} remora.check_int=-1")
-    set(test_command sh -c "mkdir -p run0 runA runB && cd run0 && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ../${TEST_NAME}.log 2>&1 && cd ../runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RESTART} ${OPTIONS_A} > ../${TEST_NAME}.runA.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RESTART} ${OPTIONS_B} > ../${TEST_NAME}.runB.log 2>&1 && cd .. && cat ${TEST_NAME}.runA.log ${TEST_NAME}.runB.log >> ${TEST_NAME}.log && grep -q -- \"${LOG_SUBSTRING}\" ${TEST_NAME}.runA.log && grep -q -- \"${LOG_SUBSTRING}\" ${TEST_NAME}.runB.log && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} runA/${PLTFILE}")
+    set(RESTART "${RUNTIME_OPTIONS} remora.restart=../run0/${CHKFILE}")
+    set(test_command sh -c "mkdir -p run0 runA runB && cd run0 && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ../${TEST_NAME}.log 2>&1 && cd ../runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RESTART} ${OPTIONS_A} > ../${TEST_NAME}.runA.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RESTART} ${OPTIONS_B} > ../${TEST_NAME}.runB.log 2>&1 && cd .. && cat ${TEST_NAME}.runA.log ${TEST_NAME}.runB.log >> ${TEST_NAME}.log && grep -q -- \"${LOG_SUBSTRING}\" ${TEST_NAME}.runA.log && grep -q -- \"${LOG_SUBSTRING}\" ${TEST_NAME}.runB.log && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} runA/${PLTFILE} && ${SUBSET_COMPARE_EXE} --chk runB/${FINAL_CHKFILE} runA/${FINAL_CHKFILE} && ${SUBSET_COMPARE_EXE} --rel_tol ${CONTINUOUS_RTOL} runA/${PLTFILE} run0/${PLTFILE}")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -1330,14 +1333,15 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     # A refined patch restarted from its step-5 checkpoint with smaller boxes, 4 by 4 and 8 by 4
     # cells instead of the checkpoint's 8 by 8. The first regrid remakes the patch on the new
     # boxes, and the Flather fills from the boundary file there read the bathymetry and free
-    # surface on that level. The two restarted runs must agree. A restart cannot be compared
-    # with the continuous run: remaking a level resets its time history.
+    # surface on that level. The two restarted runs must agree. They cannot match the
+    # continuous run closely, because remaking a level resets its time history: the velocities
+    # on the patch differ by about 3 % of their maximum, so 6 % is allowed.
     compose_test_input_from_file(IdealMiniGrid_ML_restart_layout
                                  ${IDEALMINIGRID_EXEC_DIR}/inputs_chapman_flather)
     link_idealminigrid_data(IdealMiniGrid_ML_restart_layout run0 runA runB)
     add_test_restart_layout(IdealMiniGrid_ML_restart_layout "remora_exec" "plt00010" "chk00005"
-                            "amr.max_grid_size=4" "amr.max_grid_size_x=8 amr.max_grid_size_y=4"
-                            "Remaking level 1")
+                            "chk00010" "amr.max_grid_size=4"
+                            "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0.06 "Remaking level 1")
 elseif (REMORA_ENABLE_PNETCDF)
     message(STATUS "REMORA_DATA_DIR does not hold IdealMiniGrid; skipping the IdealMiniGrid tests")
 endif ()
