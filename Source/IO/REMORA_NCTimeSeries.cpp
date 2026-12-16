@@ -476,7 +476,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
     if (lev == 0) {
         // Only the cells the file sets: the domain and the ring it holds outside a non-nodal
         // edge. The caller's ghost fill sets the cells beyond.
-        blend_records(*mf_to_fill_lev, *mf_before, *mf_after, l_time, true);
+        interpolate_records_in_time(*mf_to_fill_lev, *mf_before, *mf_after, l_time, true);
     } else {
         // A saved buffer is read as it is, ghost cells included
         fill_finer_level(lev, *mf_to_fill_lev, geom, ref_ratio, l_time,
@@ -538,8 +538,9 @@ NCTimeSeries::select_records (double time, double l_time)
  *                              than every cell of dst
  */
 void
-NCTimeSeries::blend_records (amrex::MultiFab& dst, const amrex::MultiFab& before,
-                             const amrex::MultiFab& after, double l_time, bool data_box_only)
+NCTimeSeries::interpolate_records_in_time (amrex::MultiFab& dst, const amrex::MultiFab& before,
+                                           const amrex::MultiFab& after, double l_time,
+                                           bool data_box_only)
 {
     // Both differences are small, so Real holds them even when the times do not.
     const amrex::Real dt = static_cast<amrex::Real>(time_after - time_before);
@@ -571,9 +572,9 @@ NCTimeSeries::blend_records (amrex::MultiFab& dst, const amrex::MultiFab& before
  * The spatial interpolation reads coarse cells one beyond the coarse cell under each fine
  * cell, so near the physical boundary it reads level-0 ghost cells. It reads them from a copy
  * of level 0 under the finer level's boxes, which is all the interpolation reads. Copying
- * and blending are both done cell by cell, so blending these copies of the records gives the
- * copy of the blend: each record is extended and copied only when it changes, and every call
- * blends the copies and interpolates.
+ * and interpolating in time both work cell by cell, so either can come first. Each record is
+ * therefore extended and copied only when it changes, and every call interpolates the copies
+ * in time and then in space.
  *
  * @param[in   ] lev             level to fill, above 0
  * @param[inout] mf_to_fill_lev  data on level lev
@@ -650,7 +651,8 @@ NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
         const amrex::BoxArray cba = amrex::coarsen(fba, ratio);
         for (amrex::MultiFab* mf : {&patch->before, &patch->after, &patch->interp}) {
             mf->define(cba, fdm, 1, erfbc.src_ghost);
-            // Cells no level-0 data reaches are never read, but are blended
+            // The space interpolation never reads cells that no level-0 data reaches, but the
+            // time interpolation does
             mf->setVal(0.0);
         }
     }
@@ -670,7 +672,7 @@ NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
         patch->i_after = i_time_before + 1;
     }
 
-    blend_records(patch->interp, patch->before, patch->after, l_time, false);
+    interpolate_records_in_time(patch->interp, patch->before, patch->after, l_time, false);
 
     // What amrex::InterpFromCoarseLevel does after gathering the coarse cells, with a
     // PhysBCFunctUseCoarseGhost, whose boundary fills do nothing

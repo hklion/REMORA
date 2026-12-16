@@ -78,13 +78,15 @@ class NCTimeSeries
 
         // Kernels. Public because CUDA does not allow a device lambda in a private member.
 
-        /** \brief Blend records before and after, the records select_records chose, to
-         *         l_time, into dst: where the file holds data on level 0, or everywhere */
-        void blend_records (amrex::MultiFab& dst, const amrex::MultiFab& before,
-                            const amrex::MultiFab& after, double l_time, bool data_box_only);
+        /** \brief Interpolate in time, to l_time, between the records before and after that
+         *         select_records chose, into dst: where the file holds data on level 0, or
+         *         everywhere */
+        void interpolate_records_in_time (amrex::MultiFab& dst, const amrex::MultiFab& before,
+                                          const amrex::MultiFab& after, double l_time,
+                                          bool data_box_only);
 
         /** \brief Fill mf_to_fill_lev on level lev, above 0, interpolating in space from the
-         *         level-0 records blended to l_time */
+         *         level-0 records interpolated in time to l_time */
         void fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
                                const amrex::Vector<amrex::Geometry>& geom,
                                const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
@@ -174,7 +176,7 @@ class NCTimeSeries
             amrex::IntVect ratio;
             /// The level-0 ghost cells the copy reads
             amrex::IntVect send_ghost;
-            /// Copies of the records, and their blend, on the coarsened boxes of the level
+            /// Copies of the records, and their time interpolation, on the level's coarsened boxes
             amrex::MultiFab before;
             amrex::MultiFab after;
             amrex::MultiFab interp;
