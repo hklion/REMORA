@@ -545,6 +545,12 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       |            | off, the drift is below 1e-8                   |
 +---------------------------------------+------------+------------------------------------------------+
+| DogboneAnalytic_ML_conservation_trend | volume     | with ``remora.cf_flux_trend`` and              |
+|                                       |            |                                                |
+|                                       |            | ``remora.cf_impose_flux``, the drift is below  |
+|                                       |            |                                                |
+|                                       |            | 1e-11                                          |
++---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation\_     | volume     | the lockstep driver drifts above 1e-7          |
 | lockstep                              |            |                                                |
 +---------------------------------------+------------+------------------------------------------------+
@@ -564,6 +570,27 @@ ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every
 with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
 interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
 drivers in this case.
+
+.. _sec:ci-flux-trend-tests:
+
+A turning current through a refined patch
+-----------------------------------------
+
+A uniform current over a flat bottom, turned by the Coriolis force and the wind, has no vertical
+velocity. A subcycled patch creates one at its edges when the parent's barotropic flux is held over
+the parent's step, 5e-4 m/s in this case. These tests run it with ``remora.cf_flux_trend``.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| DoublyPeriodic_ML_flux_trend    | 20 40 16 | the vertical velocity stays below 1e-4 m/s on both      |
+|                                 |          |                                                         |
+|                                 |          | levels                                                  |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | a run restarted from a checkpoint matches the           |
+| restart                         |          |                                                         |
+|                                 |          | continuous run bitwise                                  |
++---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-reflux-slope-tests:
 

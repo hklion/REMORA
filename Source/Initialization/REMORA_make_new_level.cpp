@@ -1057,6 +1057,8 @@ REMORA::ClearLevel (int lev)
         for (auto& b : cf_band[lev]) { b = MaskPoints{}; }
     }
     if (lev < int(cf_iface_flux.size())) { cf_iface_flux[lev] = CFInterfaceFlux{}; }
+    if (lev < int(cf_iface_flux_end.size())) { cf_iface_flux_end[lev] = CFInterfaceFlux{}; }
+    if (lev < int(cf_iface_flux_now.size())) { cf_iface_flux_now[lev] = CFInterfaceFlux{}; }
     if (lev < int(crse_interp_entries.size())) { crse_interp_entries[lev].clear(); }
     if (lev < int(crse_frozen.size())) { crse_frozen[lev] = 0; }
     if (lev > 0 && lev-1 < int(FPr_ubar.size())) { FPr_ubar[lev-1].ClearKept(); }

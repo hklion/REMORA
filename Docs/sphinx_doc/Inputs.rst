@@ -628,6 +628,17 @@ Notes
       depth from another time index. It closes the remaining 1% above, and conserves far better
       while the flow is linear, but is 10-20% worse once it is not, so it is off.
 
+   -  **remora.cf_flux_trend** (default 0) lets the parent's barotropic flux at the interface
+      follow its trend in time. ROMS holds the parent's step average over all of the child's
+      steps, which is 0. Where the current turns or changes during a parent step, the held flux
+      disagrees with the flow inside the fine level and drives spurious vertical velocity at the
+      patch edges: up to 9e-4 m/s for a uniform 1 m/s current under Coriolis at a 300 s step.
+      With 1 every fast step takes the step average plus a linear trend, the change from the
+      previous parent step, whose mean over the step is zero, so the transport is unchanged.
+      In that case it reduces the vertical velocity to 1.1e-4 m/s. The first parent step, and
+      the first after the parent level is made or regridded, has no trend yet and holds the average.
+      Subcycled driver only; it cannot be combined with **remora.time_interp_flux**.
+
    The conservative alternative to the defaults is **remora.cf_fill_all_kcomp** = 0 with
    **remora.cf_time_interp_zeta** = 0, which keeps the ROMS restriction and flux distribution
    and brings the volume drift back to 2.0e-09.

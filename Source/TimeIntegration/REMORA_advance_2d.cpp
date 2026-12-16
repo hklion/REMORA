@@ -787,7 +787,10 @@ REMORA::advance_2d (int lev,
 #endif
     if (cf_flux || exchange_flux || clim_update) { box_local.reset(); }
     if (cf_flux) {
-        set_2d_cf_flux(lev, t_old[lev], mf_DUon, mf_DVom);
+        // The fluxes are those of component krhs: the start of the fast step in a predictor,
+        // its end in a corrector
+        const int iif_flux = predictor_2d_step ? my_iif : my_iif+1;
+        set_2d_cf_flux(lev, t_old[lev], mf_DUon, mf_DVom, Real(iif_flux)/Real(ndtfast));
     }
     if (exchange_flux) {
         // One exchange for both so their messages are in flight together
@@ -1320,20 +1323,22 @@ REMORA::advance_2d (int lev,
         rivers = solverChoice.do_rivers;
 #endif
         const bool set_before_exchange = lev > 0 && set_2d_now && !rivers && cf_2d_interior(lev);
+        // Component knew is at the end of the fast step
+        const Real cf_frac = Real(my_iif+1) / Real(ndtfast);
         const auto set_interface = [&] () {
             // With the fill cache on, the parent's interface flux and the ghost band are kept
             // and rebuilt, with exchanges, only when their inputs change. Building them first
             // leaves loops that read and write only each box's own data.
             std::optional<BoxLocalLoops> iface_local;
             if (cf_2d_fill_cache == 1) {
-                cf_interface_flux(lev, t_old[lev]);
+                cf_interface_flux(lev, t_old[lev], cf_frac);
                 if (cf_fill_all_kcomp) { cf_ghost_band(lev, 2, *vec_zeta[lev]); }
                 iface_local.emplace();
             }
             if (cf_fill_all_kcomp) {
                 fill_ghost_kcomps(*vec_zeta[lev], knew, cf_ghost_band(lev, 2, *vec_zeta[lev]));
             }
-            set_2d_cf_bcs(lev, t_old[lev], know, knew);
+            set_2d_cf_bcs(lev, t_old[lev], know, knew, cf_frac);
         };
         bool interface_set = false;
 
@@ -1397,7 +1402,7 @@ REMORA::advance_2d (int lev,
         if (set_2d_now && interface_set) {
             uvbar_exchanged_after_bcs[lev][knew] = 1;
         } else if (set_2d_now) {
-            set_2d_cf_bcs(lev, t_old[lev], know, knew);
+            set_2d_cf_bcs(lev, t_old[lev], know, knew, cf_frac);
             // set_2d_cf_bcs writes each box's own interface faces. Where a box boundary meets
             // the interface, the neighbouring box's ghost copy of that face still holds the
             // FillPatch value, and the shared face between the two boxes would be advanced
