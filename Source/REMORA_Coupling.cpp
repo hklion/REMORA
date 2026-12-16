@@ -819,7 +819,7 @@ REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& sta
     for (const auto& [lane, mf_vec] : unconverted) {
         MultiFab* mf = (*mf_vec)[lev].get();
         if (mf == nullptr) { continue; }
-        if (states.size() > static_cast<std::size_t>(lane) && states[lane] != nullptr) {
+        if (lane < static_cast<int>(states.size()) && states[lane] != nullptr) {
             copy_driver_lane(lev, *mf, *states[lane]);
             mf->FillBoundary(geom[lev].periodicity());
             driver_atmos_state_from_driver[lane] = true;
@@ -940,6 +940,13 @@ REMORA::apply_driver_lanes_on_finer_levels (const Vector<Vector<MultiFab*>>& lan
         const MultiFab& cover = *coverage[lev];
 
         const Vector<MultiFab*>& in = lanes[lev];
+        // A lane missing here would leave this level with the last exchange's values
+        for (int lane = 0; lane < static_cast<int>(lanes[0].size()); ++lane) {
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                lanes[0][lane] == nullptr ||
+                (lane < static_cast<int>(in.size()) && in[lane] != nullptr),
+                "The coupled driver sent a lane on level 0 but not on a level above it");
+        }
         Vector<std::unique_ptr<MultiFab>> mine(in.size());
         Vector<MultiFab*> mine_ptr(in.size(), nullptr);
         for (int lane = 0; lane < static_cast<int>(in.size()); ++lane) {
@@ -1018,7 +1025,8 @@ REMORA::fill_finer_levels_from_driver (Vector<std::unique_ptr<MultiFab>>& mf_vec
  *
  * Called at each exchange and after each regrid, since a regrid makes the finer levels'
  * surface fields again with their input-file values. Level 0's fields are not changed
- * between exchanges, so a refill after a regrid gives what the exchange would have.
+ * between exchanges. Values the driver sent for levels above 0 are not kept, so after a
+ * regrid those levels take level 0's values until the next exchange.
  * Levels above 0 are always filled from level 0 up, because a finer level's masked
  * stress and fluxes would carry land zeros into wet cells of the next level.
  */

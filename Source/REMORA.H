@@ -175,7 +175,7 @@ public:
 
     // Returns pointers to a level's psi-point spherical coordinate MultiFabs
     // (vec_lonp/vec_latp, degrees east/north). A finer level interpolates them from
-    // the level below unless it reads its own grid. These are the corner arrays a
+    // the level below, and has none if that level has none. These are the corner arrays a
     // coupled driver needs when the two solvers do not share a projected
     // Cartesian frame: SCRIP/COAWST likewise remaps in lon/lat and reads
     // lon_psi/lat_psi for spherical ROMS grids (see COAWST
@@ -306,7 +306,9 @@ public:
      * and coverage[lev], on the same layout, the fraction of each cell the remap covered.
      * A covered fraction f gives a cell f times its remapped value and 1 - f times the value
      * interpolated from the level below. Levels past the end of states are filled from the
-     * level below. coverage[0] is not read.
+     * level below. coverage[0] is not read. A lane given on level 0 must be given on every
+     * level in states. After a regrid every finer level takes level 0's values until the
+     * next exchange.
      */
     void ApplyAtmosphericStatesOnLevels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& states,
                                          const amrex::Vector<const amrex::MultiFab*>& coverage,
