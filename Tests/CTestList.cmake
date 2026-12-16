@@ -879,6 +879,12 @@ compose_test_input(Channel_Test_KPP_bottom_tiled Channel_Test)
 add_test_layout(Channel_Test_KPP_bottom_tiled Channel_Test_KPP_bottom_tiled "remora_exec"
     "plt00010" "none"
     "remora.omp_tile_size=1024000 1024000 1024000" "remora.omp_tile_size=2 3 1024000")
+# The KPP nonlocal transport carries the salt left by evaporation down. The minimum is the initial
+# salinity. The maximum is the present answer; without the nonlocal transport it is 4.6e-4
+# lower.
+compose_test_input(DoublyPeriodic_KPP_nonlocal_salt DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_KPP_nonlocal_salt "remora_exec" "plt00004" 3e-4
+    salt 35 35.0056)
 # KPP through a regrid. Every column is the same and at rest, so the velocities stay zero only
 # if a refined level that appears and then grows takes over the boundary layer heights.
 compose_test_input(DoublyPeriodic_KPP_ML_regrid DoublyPeriodic)

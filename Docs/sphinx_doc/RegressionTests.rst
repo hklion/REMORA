@@ -1077,6 +1077,12 @@ replaces the interior coefficients wherever the shear mixes.
 |                                 |          |                                                         |
 |                                 |          | tiles give the same answer as one tile per box, bitwise |
 +---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_KPP\_            | 8 8 40   | under cooling and evaporation, salinity stays at or     |
+| nonlocal_salt                   |          |                                                         |
+|                                 |          | above its initial 35: the nonlocal transport carries    |
+|                                 |          |                                                         |
+|                                 |          | the added salt down, opposite to ROMS                   |
++---------------------------------+----------+---------------------------------------------------------+
 | DoublyPeriodic_KPP_ML_regrid    | 20 40 40 | with every column the same and at rest under surface    |
 |                                 |          |                                                         |
 |                                 |          | cooling, velocities stay zero when a refined level      |
