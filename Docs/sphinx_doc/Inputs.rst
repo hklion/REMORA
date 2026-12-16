@@ -636,7 +636,9 @@ Notes
       With 1 every fast step takes the step average plus a linear trend, the change from the
       previous parent step, whose mean over the step is zero, so the transport is unchanged.
       In that case it reduces the vertical velocity to 1.1e-4 m/s. The first parent step, and
-      the first after the parent level is made or regridded, has no trend yet and holds the average.
+      the first after the parent level is made or regridded or after a time without a child, has
+      no trend yet and holds the average. It needs **remora.cf_set_2d_bcs** = 1 or
+      **remora.cf_impose_flux** = 1.
       Subcycled driver only; it cannot be combined with **remora.time_interp_flux**.
 
    The conservative alternative to the defaults is **remora.cf_fill_all_kcomp** = 0 with

@@ -578,18 +578,26 @@ A turning current through a refined patch
 
 A uniform current over a flat bottom, turned by the Coriolis force and the wind, has no vertical
 velocity. A subcycled patch creates one at its edges when the parent's barotropic flux is held over
-the parent's step, 5e-4 m/s in this case. These tests run it with ``remora.cf_flux_trend``.
+the parent's step, 7e-4 m/s in this case. These tests run it with ``remora.cf_flux_trend``.
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
 +=================================+==========+=========================================================+
-| DoublyPeriodic_ML_flux_trend    | 20 40 16 | the vertical velocity stays below 1e-4 m/s on both      |
+| DoublyPeriodic_ML_flux_trend    | 20 40 16 | the vertical velocity stays below 1.5e-4 m/s on both    |
 |                                 |          |                                                         |
-|                                 |          | levels                                                  |
+|                                 |          | levels, with a shorter last step                        |
 +---------------------------------+----------+---------------------------------------------------------+
 | DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | a run restarted from a checkpoint matches the           |
 | restart                         |          |                                                         |
 |                                 |          | continuous run bitwise                                  |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the first step after a refined level comes back is the  |
+| return                          |          |                                                         |
+|                                 |          | same as without the option                              |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the option is rejected when the interface condition is  |
+| schedule_abort                  |          |                                                         |
+|                                 |          | imposed on the first fast step only                     |
 +---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-reflux-slope-tests:

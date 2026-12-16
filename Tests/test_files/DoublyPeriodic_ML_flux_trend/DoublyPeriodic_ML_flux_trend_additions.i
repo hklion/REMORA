@@ -5,8 +5,10 @@ remora.prob.uRef = 0.0
 remora.prob.u_0 = 1.0
 remora.n_cell = 20 40 16
 remora.fixed_dt = 150.0
-remora.max_step = 20
-remora.plot_int = 20
+# The last step is cut to 20 s, so that the steps the trend is taken between differ in length
+remora.max_step = 21
+remora.stop_time = 3020.0
+remora.plot_int = 21
 
 amr.max_level = 1
 amr.ref_ratio_vect = 2 2 1

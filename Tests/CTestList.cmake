@@ -885,14 +885,25 @@ compose_test_input(DoublyPeriodic_KPP_ML_regrid DoublyPeriodic)
 add_test_extrema(DoublyPeriodic_KPP_ML_regrid "remora_exec" "plt00008" 1e-12
     x_velocity 0 0  y_velocity 0 0  z_velocity 0 0)
 # A uniform current that turns in time, over a flat bottom: the vertical velocity is exactly zero.
-# A subcycled patch disturbs it, by 5e-4 m/s if the parent's barotropic flux is held over its step.
-# With remora.cf_flux_trend it must stay below 1e-4 m/s.
+# A subcycled patch disturbs it, by 7e-4 m/s if the parent's barotropic flux is held over its step.
+# With remora.cf_flux_trend it must stay below 1.5e-4 m/s.
 compose_test_input(DoublyPeriodic_ML_flux_trend DoublyPeriodic)
-add_test_extrema(DoublyPeriodic_ML_flux_trend "remora_exec" "plt00020" 1e-4  z_velocity 0 0)
+add_test_extrema(DoublyPeriodic_ML_flux_trend "remora_exec" "plt00021" 1.5e-4  z_velocity 0 0)
 # The trend needs the previous step's flux, which a restart must take from the checkpoint
 compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_restart
     ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
-add_test_restart_exact(DoublyPeriodic_ML_flux_trend_restart "remora_exec" "plt00020" "chk00010")
+add_test_restart_exact(DoublyPeriodic_ML_flux_trend_restart "remora_exec" "plt00021" "chk00010")
+# The step after a refined level comes back has no previous flux to take a trend from, so it must
+# hold the flux, as without the option
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_return
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_r_selfcompare(DoublyPeriodic_ML_flux_trend_return "remora_exec" "plt00012"
+    "remora.cf_flux_trend=0" "remora.cf_flux_trend=1")
+# Imposed on the first fast step alone, the trend would change the transport
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_schedule_abort
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_abort(DoublyPeriodic_ML_flux_trend_schedule_abort "remora_exec"
+    "remora.cf_flux_trend needs remora.cf_set_2d_bcs = 1 or remora.cf_impose_flux = 1")
 # An analytic grid's x_rho starts at prob_lo, where the problem places its cells: the bathymetry,
 # a function of x_rho, gives the initial volume computed from the closed form in the input.
 compose_test_input(BoundaryLayer_prob_lo_coords BoundaryLayer)

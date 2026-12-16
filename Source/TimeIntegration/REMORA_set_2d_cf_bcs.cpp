@@ -93,11 +93,15 @@ void group_average_faces (MultiFab& mf, const iMultiFab& mask, int set_mask, int
  * interpolate.
  *
  * @param[in] lev            level of refinement
+ * @param[in] dt_lev         baroclinic time step just taken at level
  */
 void
-REMORA::store_2d_flux (int lev)
+REMORA::store_2d_flux (int lev, Real dt_lev)
 {
     BL_PROFILE("REMORA::store_2d_flux()");
+    Dubar_dt_old[lev] = Dubar_dt[lev];
+    Dubar_dt[lev] = dt_lev;
+
     // The previous step's end-of-step value is this step's start-of-step value: DU_avg2 is
     // accumulated during a step and only meaningful once it is over.
     MultiFab::Copy(*vec_Dubar_old[lev], *vec_Dubar_new[lev], 0, 0, 1,
@@ -152,6 +156,7 @@ REMORA::store_2d_flux (int lev)
                        vec_Dubar_new[lev]->nGrowVect());
         MultiFab::Copy(*vec_Dvbar_old[lev], *vec_Dvbar_new[lev], 0, 0, 1,
                        vec_Dvbar_new[lev]->nGrowVect());
+        Dubar_dt_old[lev] = dt_lev;
         Dubar_fresh[lev] = 0;
     }
 }
@@ -305,9 +310,9 @@ REMORA::flux_avg2_centroid () const
 
 /**
  * Register this level's barotropic flux for the finer level as a linear function of time: its
- * average over the step just taken, plus the change since the previous step's average times the
- * time, in steps, from a reference point. The reference point is the mean over the finer
- * level's steps of the times their averages DU_avg2 represent, so the trend adds nothing to the
+ * average over the step just taken, plus the rate of change since the previous step's average
+ * times the time from a reference point. The reference point is the mean over the finer level's
+ * steps of the times their averages DU_avg2 represent, so the trend adds nothing to the
  * transport through the interface over the step.
  *
  * @param[in   ] lev       level of refinement
@@ -322,14 +327,19 @@ REMORA::register_flux_trend (int lev, Real time, Real dt_lev, REMORAFillPatcher&
                              const MultiFab& flux_old, const MultiFab& flux_new)
 {
     BL_PROFILE("REMORA::register_flux_trend()");
-    const Real nsub = Real(nsubsteps[lev+1]);
-    const Real ref  = (Real(0.5) * (nsub - one) + flux_avg2_centroid()) / nsub;
+    const Real nsub     = Real(nsubsteps[lev+1]);
+    const Real centroid = flux_avg2_centroid();
+    const Real ref      = (Real(0.5) * (nsub - one) + centroid) / nsub;
+    // Change over this step: the time between the two averages depends on both steps' lengths
+    const Real change   = dt_lev / (centroid * dt_lev + (one - centroid) * Dubar_dt_old[lev]);
+    const Real c_start  = -ref * change;
+    const Real c_end    = (one - ref) * change;
 
     const IntVect ng = flux_new.nGrowVect();
     MultiFab flux_start(flux_new.boxArray(), flux_new.DistributionMap(), 1, ng);
     MultiFab flux_end  (flux_new.boxArray(), flux_new.DistributionMap(), 1, ng);
-    MultiFab::LinComb(flux_start, one-ref, flux_new, 0, ref    , flux_old, 0, 0, 1, ng);
-    MultiFab::LinComb(flux_end  , two-ref, flux_new, 0, ref-one, flux_old, 0, 0, 1, ng);
+    MultiFab::LinComb(flux_start, one+c_start, flux_new, 0, -c_start, flux_old, 0, 0, 1, ng);
+    MultiFab::LinComb(flux_end  , one+c_end  , flux_new, 0, -c_end  , flux_old, 0, 0, 1, ng);
     fpr.RegisterCoarseData({&flux_start, &flux_end}, {time, time + dt_lev});
 }
 

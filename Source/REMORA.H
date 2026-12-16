@@ -723,9 +723,12 @@ public:
     /** \brief see vec_Dvbar_old (2D) */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Dvbar_new;
     /** \brief per level, whether vec_Dubar_new and vec_Dvbar_new hold no previous step's flux
-     *         (just allocated, or a restart from a checkpoint without them), so the next
+     *         (just allocated, no finer level to store it for, or a restart from a checkpoint
+     *         without them), so the next
      *         store_2d_flux sets the old snapshot to the new one instead of to that zero */
     amrex::Vector<int> Dubar_fresh;
+    /** \brief per level, the time steps over which vec_Dubar_new and vec_Dubar_old are averages */
+    amrex::Vector<amrex::Real> Dubar_dt, Dubar_dt_old;
     /** \brief free surface at the start and end of this level's step, every leapfrog
      *         component holding the same value. What a subcycled finer level interpolates
      *         in time to get its contact points, as ROMS's put_refine2d does (2D) */
@@ -923,7 +926,7 @@ public:
                               const amrex::MultiFab& flux_new);
 
     /** \brief store this level's barotropic mass flux per unit cell edge length */
-    void store_2d_flux (int lev);
+    void store_2d_flux (int lev, amrex::Real dt_lev);
 
     /** \brief the parent's barotropic flux per unit edge length on this level's interface
      *         faces at fraction frac of the step that starts at time, as set_2d_cf_bcs and

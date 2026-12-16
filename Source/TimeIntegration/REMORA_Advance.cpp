@@ -99,7 +99,12 @@ REMORA::register_coarse_data (int lev, Real time, Real dt_lev)
     BL_PROFILE("REMORA::register_coarse_data()");
     // At the end of Advance, once the new state is valid. The parent completes its whole
     // step before any child substep, so {t_old, t_new} brackets every time the child asks for.
-    if (lev >= finest_level) { return; }
+    if (lev >= finest_level) {
+        // This step's flux is not stored, so if a finer level appears later, the flux left by
+        // an earlier one is not that of the step before
+        Dubar_fresh[lev] = 1;
+        return;
+    }
 
     // The finer level's cached coarse-fine fills were made from the state replaced here
     if (int(cf_crse_gen.size()) <= lev) { cf_crse_gen.resize(lev+1, 0); }
@@ -154,7 +159,7 @@ REMORA::register_coarse_data (int lev, Real time, Real dt_lev)
         // ROMS uses only the newest flux record unless TIME_INTERP_FLUX is defined
         // (nesting.F): holding the step average constant over the child's substeps conserves
         // mass across the parent interval, interpolating between two averages does not.
-        store_2d_flux(lev);
+        store_2d_flux(lev, dt_lev);
 
         const bool use_old_flux = time_interp_flux || cf_flux_trend;
         MultiFab* Du_old = use_old_flux ? vec_Dubar_old[lev].get() : vec_Dubar_new[lev].get();
