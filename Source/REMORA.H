@@ -119,6 +119,10 @@ public:
     /** \brief Write checkpoint and plotfiles at intermediate point of simulation, if needed */
     void WriteAtIntermediateTime (int step, amrex::Real cur_time);
 
+    /** \brief Whether interval seconds have passed between last_time and cur_time */
+    [[nodiscard]] bool output_interval_elapsed (amrex::Real cur_time, amrex::Real last_time,
+                                                amrex::Real interval) const;
+
     /** \brief Whether WriteAtIntermediateTime writes a checkpoint after coarse step step */
     [[nodiscard]] bool checkpoint_due (int step, amrex::Real cur_time) const;
 

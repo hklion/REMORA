@@ -388,7 +388,7 @@ void
 REMORA::WriteAtIntermediateTime(int step, amrex::Real cur_time)
 {
     if ( (plot_int > 0      && (step+1 - last_plot_file_step) == plot_int         ) ||
-         (plot_int_time > 0 && (cur_time >= (last_plot_file_time + plot_int_time))) )
+         (plot_int_time > 0 && output_interval_elapsed(cur_time, last_plot_file_time, plot_int_time)) )
     {
         last_plot_file_step = step+1;
         last_plot_file_time = cur_time;
@@ -406,6 +406,18 @@ REMORA::WriteAtIntermediateTime(int step, amrex::Real cur_time)
 }
 
 /**
+ * @param[in] cur_time   time at the end of a coarse step
+ * @param[in] last_time  time of the last output
+ * @param[in] interval   time between outputs
+ */
+bool
+REMORA::output_interval_elapsed (Real cur_time, Real last_time, Real interval) const
+{
+    // cur_time is a sum of time steps, so round-off can leave it just short of the interval
+    return cur_time >= last_time + interval - Real(1.e-3)*dt[0];
+}
+
+/**
  * @param[in] step      coarse step just taken, counting from 0
  * @param[in] cur_time  time at the end of that step
  */
@@ -413,7 +425,7 @@ bool
 REMORA::checkpoint_due (int step, Real cur_time) const
 {
     return (check_int > 0 && (step+1 - last_check_file_step) == check_int)
-        || (check_int_time > 0 && cur_time >= (last_check_file_time + check_int_time));
+        || (check_int_time > 0 && output_interval_elapsed(cur_time, last_check_file_time, check_int_time));
 }
 
 /**
@@ -642,6 +654,7 @@ REMORA::InitData ()
     {
         WriteCheckpointFile();
         last_check_file_step = 0;
+        last_check_file_time = t_new[0];
     }
 
     // plot_file_on_restart currently always 1
@@ -653,6 +666,7 @@ REMORA::InitData ()
             WritePlotFile(istep[0]);
             history_count++;
             last_plot_file_step = istep[0];
+            last_plot_file_time = t_new[0];
         }
     }
 

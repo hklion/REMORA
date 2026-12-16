@@ -1505,6 +1505,11 @@ add_test_r_selfcompare(DogboneAnalytic_maskring_plotint "remora_exec" "plt00010"
                        "remora.plot_int=1" "remora.plot_int=10")
 add_test_restart(DogboneAnalytic_maskring_restart "remora_exec" "plt00010" "chk00005")
 
+# With steps of 0.3 s, remora.check_int_time = 1.5 must write a checkpoint every 5 steps, and the
+# run must restart from the second. The summed steps fall short of 3 s by round-off.
+compose_test_input(DogboneAnalytic_check_int_time DogboneAnalytic_maskring)
+add_test_restart(DogboneAnalytic_check_int_time "remora_exec" "plt00012" "chk00010")
+
 # NetCDF history output of the masked case, three records: against a gold file, with 12 boxes
 # instead of 2 (each point on a face between boxes is written by one box), and continued
 # across a restart
@@ -1515,12 +1520,12 @@ if (REMORA_ENABLE_PNETCDF AND NCMPIDIFF_EXE AND NCMPIDUMP_EXE)
                        "dogbone_his_d01.nc" "" "amr.max_grid_size=8")
     add_test_nc_history_restart(DogboneAnalytic_nc_history_restart DogboneAnalytic_nc_history
                                 "remora_exec" "dogbone_his_d01.nc" 5)
-    # Output every 30 s of model time is output every 5 steps of 6 s, so the files must agree.
-    # It takes 15 steps to test that a record is written exactly plot_int_time after the one
-    # before it: the first is already due 1 s early, and the last step is written in any case.
+    # Output every 1.5 s of model time is output every 5 steps of 0.3 s, so the files must agree.
+    # The last step is written in any case, so it takes 15 steps to test both the first interval
+    # and one between two later records, where the summed steps fall short by round-off.
     add_test_nc_layout(DogboneAnalytic_nc_plot_int_time DogboneAnalytic_nc_history
-                       "remora_exec" "dogbone_his_d01.nc" "remora.max_step=15"
-                       "remora.max_step=15 remora.plot_int=-1 remora.plot_int_time=30.0")
+                       "remora_exec" "dogbone_his_d01.nc" "remora.max_step=15 remora.fixed_dt=0.3"
+                       "remora.max_step=15 remora.fixed_dt=0.3 remora.plot_int=-1 remora.plot_int_time=1.5")
     # Two records to a file: the first file holds the records at 0 and 30 s, the second those
     # at 60 and 90 s.
     add_test_nc_times(DogboneAnalytic_nc_chunks DogboneAnalytic_nc_history "remora_exec"
