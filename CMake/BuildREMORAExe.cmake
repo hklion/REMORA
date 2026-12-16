@@ -100,9 +100,10 @@ function(build_remora_lib remora_lib_name)
 
   # GCC 13.3 miscompiles the reflecting sides of impose_cons_bcs when it unswitches the loop on
   # the boundary type (GCC PR 109934, fixed in 13.4): the mirrored values are never stored.
+  # Some distribution compilers that report 13.2, such as Ubuntu's 13.2.0-23ubuntu4, do too.
   # Source/BoundaryConditions/Make.package does the same for GNU make.
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
-     AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.3
+     AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.2
      AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13.4)
     set_property(SOURCE ${SRC_DIR}/BoundaryConditions/REMORA_BoundaryConditions_cons.cpp
                  APPEND PROPERTY COMPILE_OPTIONS

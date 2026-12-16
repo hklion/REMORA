@@ -1187,10 +1187,11 @@ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test_files/BC_per_variable/BC_per_variable
 add_test_equiv(BC_normal_velocity_own_type BC_normal_velocity_slipwall "remora_exec"
                "plt00010" "plt_slipwall00010")
 
-# Symmetry sides must mirror the interior into every ghost cell. The fields are symmetric about
-# both midlines of the domain, so periodic sides give the same ghost cells. The bump varies in x
-# and y, so a wrong mirror index breaks the agreement. Its maximum is that of a diffusing Gaussian,
-# s^2 / (s^2 + 2 K t), with s = 4100 m, K = 100 m2/s and t = 3000 s.
+# Symmetry sides must mirror the tracer into every ghost cell. zeta is zero here, so its fill is
+# not checked. The fields are symmetric about both midlines of the domain, so periodic sides give
+# the same ghost cells. The bump varies in x and y, so a wrong mirror index breaks the agreement.
+# Its maximum is that of a diffusing Gaussian, s^2 / (s^2 + 2 K t), with s = 4100 m, K = 100 m2/s
+# and t = 3000 s.
 compose_test_input(BC_symmetry Advection)
 add_test_equiv(BC_symmetry BC_symmetry_periodic "remora_exec" "plt00010" "plt_periodic00010"
                0.01 tracer 0.0 0.9655)
