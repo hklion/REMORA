@@ -922,7 +922,7 @@ public:
     /** \brief register this level's barotropic flux for the finer level as its step average
      *         plus a linear trend that adds no transport over the step (cf_flux_trend) */
     void register_flux_trend (int lev, amrex::Real time, amrex::Real dt_lev,
-                              REMORAFillPatcher& fpr, const amrex::MultiFab& flux_old,
+                              REMORAFillPatcher& patcher, const amrex::MultiFab& flux_old,
                               const amrex::MultiFab& flux_new);
 
     /** \brief store this level's barotropic mass flux per unit cell edge length */

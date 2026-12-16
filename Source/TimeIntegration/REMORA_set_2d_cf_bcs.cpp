@@ -318,12 +318,12 @@ REMORA::flux_avg2_centroid () const
  * @param[in   ] lev       level of refinement
  * @param[in   ] time      simulation time at start of the step just taken
  * @param[in   ] dt_lev    baroclinic time step at level
- * @param[inout] fpr       fill patcher of the finer level to register with
+ * @param[inout] patcher   fill patcher of the finer level to register with
  * @param[in   ] flux_old  flux per unit edge length averaged over the previous step
  * @param[in   ] flux_new  flux per unit edge length averaged over the step just taken
  */
 void
-REMORA::register_flux_trend (int lev, Real time, Real dt_lev, REMORAFillPatcher& fpr,
+REMORA::register_flux_trend (int lev, Real time, Real dt_lev, REMORAFillPatcher& patcher,
                              const MultiFab& flux_old, const MultiFab& flux_new)
 {
     BL_PROFILE("REMORA::register_flux_trend()");
@@ -340,7 +340,7 @@ REMORA::register_flux_trend (int lev, Real time, Real dt_lev, REMORAFillPatcher&
     MultiFab flux_end  (flux_new.boxArray(), flux_new.DistributionMap(), 1, ng);
     MultiFab::LinComb(flux_start, one+c_start, flux_new, 0, -c_start, flux_old, 0, 0, 1, ng);
     MultiFab::LinComb(flux_end  , one+c_end  , flux_new, 0, -c_end  , flux_old, 0, 0, 1, ng);
-    fpr.RegisterCoarseData({&flux_start, &flux_end}, {time, time + dt_lev});
+    patcher.RegisterCoarseData({&flux_start, &flux_end}, {time, time + dt_lev});
 }
 
 /**
