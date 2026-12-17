@@ -821,7 +821,9 @@ directory, and runs 100 steps, as in the nightly suite, unless the table says ot
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGrid_frc_latlon        | 10 16 20 | wind and air temperature on a lat-lon grid, interpolated|
 |                                 |          | to a rotated grid and turned to its directions, agree   |
-|                                 |          | with the same forcing on the model grid; 10 steps       |
+|                                 |          | with the same forcing on the model grid; the lat-lon    |
+|                                 |          | records are in two files with a NaN ``_FillValue``;     |
+|                                 |          | 10 steps                                                |
 |                                 |          | (``inputs_frc_latlon``, files in ``Tests/test_files``)  |
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGridClim               | 10 16 20 | climatology nudging, with the climatology and nudging   |

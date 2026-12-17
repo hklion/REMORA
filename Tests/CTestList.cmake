@@ -1370,7 +1370,8 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     add_test_r_differ(IdealMiniGridClim_varying "remora_exec" "plt00100" IdealMiniGridClim)
 
     # Wind and air temperature on a lat-lon grid, interpolated to a rotated model grid and
-    # turned to its directions, must agree with the same forcing given on the model grid.
+    # turned to its directions, must agree with the same forcing given on the model grid. The
+    # lat-lon records are split over two files whose _FillValue is NaN.
     compose_test_input_from_file(IdealMiniGrid_frc_latlon
                                  ${IDEALMINIGRID_EXEC_DIR}/inputs_frc_latlon)
     link_remora_data(IdealMiniGrid IdealMiniGrid_frc_latlon)

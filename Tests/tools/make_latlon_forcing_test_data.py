@@ -34,7 +34,8 @@ made with
 
     python3 Tests/tools/make_latlon_forcing_test_data.py make \\
             --grid idmini_grd_v1_classic64.nc --out idmini_frc_latlon.nc \\
-            --rotated-grid idmini_grd_rotated.nc --model-grid-out reference.nc
+            --rotated-grid idmini_grd_rotated.nc --model-grid-out reference.nc \\
+            --series-out idmini_frc_latlon_1.nc idmini_frc_latlon_2.nc
 
 Files are written as 64-bit offset classic (CDF-2), which PnetCDF reads. Needs numpy and
 netCDF4. This is a developer tool: it is not wired into CMake and is not run by CI.
@@ -90,22 +91,30 @@ def make(args):
         lat = lat[::-1]
         f = {k: v[::-1, :] for k, v in f.items()}
 
-    out = netCDF4.Dataset(args.out, "w", format="NETCDF3_64BIT_OFFSET")
-    out.createDimension("wind_time", 2)
-    out.createDimension("lat", len(lat))
-    out.createDimension("lon", len(lon_store))
-    t = out.createVariable("wind_time", "f8", ("wind_time",))
-    t[:] = [0.0, 3650.0]
-    t.units = "days since 2020-01-01"
-    v = out.createVariable("lon", "f8", ("lon",)); v[:] = lon_store; v.units = "degrees_east"
-    v = out.createVariable("lat", "f8", ("lat",)); v[:] = lat; v.units = "degrees_north"
-    for name, data in f.items():
-        v = out.createVariable(name, "f8", ("wind_time", "lat", "lon"))
-        v[:] = np.broadcast_to(data, (2,) + data.shape)
-        v.coordinates = "lon lat"
-    out.close()
+    def write_latlon(path, times, fill_value=None):
+        out = netCDF4.Dataset(path, "w", format="NETCDF3_64BIT_OFFSET")
+        out.createDimension("wind_time", len(times))
+        out.createDimension("lat", len(lat))
+        out.createDimension("lon", len(lon_store))
+        t = out.createVariable("wind_time", "f8", ("wind_time",))
+        t[:] = times
+        t.units = "days since 2020-01-01"
+        v = out.createVariable("lon", "f8", ("lon",)); v[:] = lon_store; v.units = "degrees_east"
+        v = out.createVariable("lat", "f8", ("lat",)); v[:] = lat; v.units = "degrees_north"
+        for name, data in f.items():
+            v = out.createVariable(name, "f8", ("wind_time", "lat", "lon"), fill_value=fill_value)
+            v[:] = np.broadcast_to(data, (len(times),) + data.shape)
+            v.coordinates = "lon lat"
+        out.close()
+
+    times = [0.0, 3650.0]
+    write_latlon(args.out, times)
     print(f"wrote {args.out}: {len(lon_store)} x {len(lat)} lat-lon grid, "
           f"lon {lon_store[0]:g} to {lon_store[-1]:g}, lat {lat[0]:g} to {lat[-1]:g}")
+    if args.series_out:
+        for path, time in zip(args.series_out, times):
+            write_latlon(path, [time], fill_value=np.nan)
+            print(f"wrote {path}: the record at day {time:g}, with a NaN _FillValue")
 
     if args.rotated_grid:
         ny, nx = grid["lon_rho"].shape
@@ -226,6 +235,8 @@ def main():
     pm.add_argument("--margin", type=float, default=1.5, help="extent beyond the model grid, degrees")
     pm.add_argument("--lon360", action="store_true", help="store longitude in [0, 360)")
     pm.add_argument("--flip-lat", action="store_true", help="store latitude decreasing, as ERA5 does")
+    pm.add_argument("--series-out", nargs=2, metavar=("FIRST", "SECOND"),
+                    help="also write the forcing's two records to a file each, with a NaN _FillValue")
     pm.add_argument("--rotated-grid", help="also write a copy of the grid with angle = 0.1 + 0.01 i + 0.02 j")
     pm.add_argument("--model-grid-out",
                     help="also write Tair, Uwind and Vwind on the model grid, winds in grid directions")
