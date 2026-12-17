@@ -116,6 +116,71 @@ void check_equal (const MultiFab& actual, const MultiFab& expected, int ncomp)
                                         "GLS regrid changed retained state or coarse slot mapping");
     }
 }
+
+void check_history_floor (const MultiFab& mf, Real floor, const char* message)
+{
+    const auto values = mf.const_arrays();
+    Real minimum = ParReduce(TypeList<ReduceOpMin>{}, TypeList<Real>{}, mf, mf.nGrowVect(), 2,
+        [=] AMREX_GPU_DEVICE (int b, int i, int j, int k, int n) noexcept
+    {
+        return values[b](i,j,k,n);
+    });
+    ParallelDescriptor::ReduceRealMin(minimum);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(minimum >= floor, message);
+}
+
+void test_regrid_floors (REMORA& model)
+{
+    BL_PROFILE("test_regrid_floors()");
+    const IntVect ratio = model.refRatio(0);
+    AMREX_ALWAYS_ASSERT(ratio == IntVect(5,5,1));
+    constexpr int corner = 7;
+
+    ParmParse remora("remora");
+    Real kmin, pmin;
+    remora.get("gls_Kmin", kmin);
+    remora.get("gls_Pmin", pmin);
+
+    auto seed_history = [=] (MultiFab& mf, Real floor) {
+        const auto values = mf.arrays();
+        ParallelFor(mf, mf.nGrowVect(), 2,
+            [=] AMREX_GPU_DEVICE (int b, int i, int j, int k, int n) noexcept
+        {
+            // Each limited slope at the corner is twice the floor. At the lower
+            // fine corner their combined decrease is 1.6 times the floor.
+            Real factor = Real(1);
+            if (i >= corner && j >= corner) {
+                factor = (i == corner && j == corner) ? Real(2) : Real(6);
+            }
+            values[b](i,j,k,n) = factor * floor;
+        });
+    };
+    seed_history(*model.vec_tke[0], kmin);
+    seed_history(*model.vec_gls[0], pmin);
+    Gpu::streamSynchronize();
+
+    // Split the newly refined coarse corner so its low-x fine cells are valid in one
+    // box and ghosts in the other. The old channel patch ends before this corner.
+    AMREX_ALWAYS_ASSERT(!model.boxArray(1).contains(IntVect(corner,corner,0) * ratio));
+    Box patch = model.Geom(0).Domain();
+    patch.setRange(0, corner-3, 6);
+    patch.setRange(1, corner-3, 6);
+    patch.refine(ratio);
+    BoxArray changed(patch);
+    changed.maxSize(IntVect(3*ratio[0], patch.length(1), patch.length(2)));
+    DistributionMapping mapping(changed);
+
+    model.RemakeLevel(1, Real(0), changed, mapping);
+    check_history_floor(*model.vec_tke[1], kmin, "Remade level has TKE below its floor");
+    check_history_floor(*model.vec_gls[1], pmin, "Remade level has GLS below its floor");
+    model.SetBoxArray(1, changed);
+    model.SetDistributionMap(1, mapping);
+
+    model.ClearLevel(1);
+    model.MakeNewLevelFromCoarse(1, Real(0), changed, mapping);
+    check_history_floor(*model.vec_tke[1], kmin, "New level has TKE below its floor");
+    check_history_floor(*model.vec_gls[1], pmin, "New level has GLS below its floor");
+}
 }
 
 int main (int argc, char* argv[])
@@ -127,8 +192,12 @@ int main (int argc, char* argv[])
     {
         REMORA model;
         model.InitData();
-        const auto descriptors = model.gls_fields();
-        {
+        bool regrid_floors = false;
+        ParmParse("test").query("regrid_floors", regrid_floors);
+        if (regrid_floors) {
+            test_regrid_floors(model);
+        } else {
+            const auto descriptors = model.gls_fields();
             Real time = model.EvolveOneStep(Real(0), Real(1));
             auto coarse = fields(model, 0);
             auto fine = fields(model, 1);

@@ -1670,6 +1670,8 @@ add_test_run(GLS_regrid_lockstep Channel_Test_ML_seam remora_gls_regrid
   "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=0")
 add_test_run(GLS_regrid_subcycle Channel_Test_ML_seam remora_gls_regrid
   "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=1")
+add_test_run(GLS_regrid_floors Channel_Test_ML_seam remora_gls_regrid
+  "remora.n_cell=12 12 4 amr.ref_ratio_vect=5 5 1 remora.max_step=0 remora.plot_int=-1 remora.check_int=-1 test.regrid_floors=1")
 
 foreach(mode lockstep subcycle)
     compose_test_input(GLS_regrid_restart_${mode} Channel_Test_ML_seam)

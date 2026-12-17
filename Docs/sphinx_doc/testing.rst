@@ -121,6 +121,10 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   The per-step ghost fill, given distinct constants in the two coarse history slots, must
   put the value at the fine time (interpolated in time when subcycling, the latest in
   lockstep) into the coarse-fine ghost cells of both fine history slots.
+- ``GLS_regrid_floors`` remaps across a sharp horizontal turbulence gradient at a
+  refinement ratio of five. On both a remade and a newly created level, valid
+  and ghost cells in both history slots must meet the TKE and GLS floors before
+  the next timestep.
 - ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.

@@ -19,7 +19,9 @@ CTest labels these tests ``regression``. In a build without PnetCDF, they
 The GLS correction checks additionally test upstream fluxes, thickness-weighted
 advection floors, implicit-solve floors, and the stability limiter against independent
 reference calculations. A Seamount case checks tile independence, and moving-patch
-cases check adaptive restart in lockstep and subcycling; see :ref:`gls-closure-tests`.
+cases check adaptive restart in lockstep and subcycling. ``GLS_regrid_floors``
+checks the turbulence floors in valid and ghost cells after ratio-five remapping.
+See :ref:`gls-closure-tests`.
 
 PnetCDF builds add cases that read the refinement grid from NetCDF (see
 :ref:`sec:ci-tagging-tests`), a boundary-nudging check, and checks of NetCDF history output
