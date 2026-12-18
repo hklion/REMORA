@@ -269,6 +269,10 @@ REMORA::fill_gls_ghosts (int lev, Real time)
  * @param[in   ] nnew           index of time step to update in gls and tke MultiFabs
  * @param[in   ] N              number of vertical levels
  * @param[in   ] dt_lev         time step at this level
+ *
+ * With remora.vert_adv_implicit, mf_W is only the explicit part of W, while the new Hz
+ * balances the divergence of the whole of it. So tke and gls are also advected with the
+ * implicit part (vec_Wi): first-order upwind, in the implicit vertical solve.
  */
 void
 REMORA::gls_corrector (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
@@ -515,6 +519,8 @@ REMORA::gls_corrector (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
         gbx1D.makeSlab(2,0);
 
         Array4<Real const> const& W = mf_W.const_array(mfi);
+        const bool has_Wi = solverChoice.vert_adv_implicit;
+        Array4<Real const> const Wi = has_Wi ? vec_Wi[lev]->const_array(mfi) : Array4<Real const>{};
         Array4<Real> const& Hz = vec_Hz[lev]->array(mfi);
         Array4<Real> const& pm = vec_pm[lev]->array(mfi);
         Array4<Real> const& pn = vec_pn[lev]->array(mfi);
@@ -735,17 +741,48 @@ REMORA::gls_corrector (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
             Real cff_gls = gls_fac4*gls_pow(vonKar*Zob_min,gls_n);
             gls(i,j,0,nnew)=std::max(cff_gls*gls_pow(tke(i,j,0,nnew),(gls_m)), gls_Pmin);
 
+            // remora.vert_adv_implicit: tke and gls sit at w-levels 1..N, and their vertical
+            // fluxes at the rho-levels between them. The implicit part of W there, times
+            // dt pm pn, is cwi(k) = dt pm pn (Wi(k) + Wi(k+1))/2 for rho-level k = 0..N.
+            // Upwind, backward Euler: row k gains cwi(k)+ - cwi(k-1)- on the diagonal,
+            // cwi(k)- on the upper and -cwi(k-1)+ on the lower diagonal. The terms that
+            // reach the Dirichlet values at w-levels 0 and N+1 go to the right-hand side.
+            const Real cwi_fac = has_Wi ? Real(0.5) * dt_lev * pm(i,j,0) * pn(i,j,0) : Real(0.0);
+            auto cwi = [&] (int k) -> Real
+            {
+                return has_Wi ? cwi_fac * (Wi(i,j,k) + Wi(i,j,k+1)) : Real(0.0);
+            };
+            auto dgW = [&] (int k) -> Real    // diagonal
+            {
+                return amrex::max(cwi(k),Real(0.0)) - amrex::min(cwi(k-1),Real(0.0));
+            };
+            auto upW = [&] (int k) -> Real    // upper diagonal, k < N
+            {
+                return amrex::min(cwi(k),Real(0.0));
+            };
+            auto loW = [&] (int k) -> Real    // lower diagonal, k > 1
+            {
+                return -amrex::max(cwi(k-1),Real(0.0));
+            };
+            if (has_Wi) {
+                tke(i,j,N,nnew) -= amrex::min(cwi(N),Real(0.0)) * tke(i,j,N+1,nnew);
+                tke(i,j,1,nnew) += amrex::max(cwi(0),Real(0.0)) * tke(i,j,0  ,nnew);
+                gls(i,j,N,nnew) -= amrex::min(cwi(N),Real(0.0)) * gls(i,j,N+1,nnew);
+                gls(i,j,1,nnew) += amrex::max(cwi(0),Real(0.0)) * gls(i,j,0  ,nnew);
+            }
+
             // Solve tri-diagonal system for turbulent kinetic energy.
             // Might be N instead of N-1?
-            Real tke_fluxt = zero;
-            Real tke_fluxb = zero;
-            Real cff_BCK = one/BCK(i,j,N);
-            CF(i,j,N)=cff_BCK*FCK(i,j,N-1);
+            Real tke_fluxt = Real(0.0);
+            Real tke_fluxb = Real(0.0);
+            Real cff_BCK = one/(BCK(i,j,N)+dgW(N));
+            CF(i,j,N)=cff_BCK*(FCK(i,j,N-1)+loW(N));
             tke(i,j,N,nnew)=cff_BCK*(tke(i,j,N,nnew)+tke_fluxt);
             for (int k=N-1;k>=1;k--) {
-                cff_BCK = one / (BCK(i,j,k)-CF(i,j,k+1)*FCK(i,j,k));
-                CF(i,j,k) = cff_BCK * FCK(i,j,k-1);
-                tke(i,j,k,nnew) = cff_BCK * (tke(i,j,k,nnew) - FCK(i,j,k) * tke(i,j,k+1,nnew));
+                const Real up = FCK(i,j,k) + upW(k);
+                cff_BCK = one / (BCK(i,j,k)+dgW(k)-CF(i,j,k+1)*up);
+                CF(i,j,k) = cff_BCK * (FCK(i,j,k-1) + ((k > 1) ? loW(k) : Real(0.0)));
+                tke(i,j,k,nnew) = cff_BCK * (tke(i,j,k,nnew) - up * tke(i,j,k+1,nnew));
             }
             tke(i,j,1,nnew) = tke(i,j,1,nnew) - cff_BCK * tke_fluxb;
             tke(i,j,1,nnew) = std::max(tke(i,j,1,nnew),gls_Kmin);
@@ -764,13 +801,14 @@ REMORA::gls_corrector (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
             Real gls_fluxb = dt_lev*gls_fac2*gls_pow(cff_tke,gls_m)*
                               gls_pow(Real(0.5)*Hz(i,j,0)+Zob_min,gls_n-one)*
                               Real(0.5)*(Akp(i,j,0)+Akp(i,j,1));
-            Real cff_BCP = one / BCP(i,j,N);
-            CF(i,j,N) = cff_BCP * FCP(i,j,N-1);
+            Real cff_BCP = one / (BCP(i,j,N)+dgW(N));
+            CF(i,j,N) = cff_BCP * (FCP(i,j,N-1)+loW(N));
             gls(i,j,N,nnew)=cff_BCP*(gls(i,j,N,nnew)-gls_fluxt);
             for (int k=N-1;k>=1;k--) {
-                cff_BCP = one / (BCP(i,j,k)-CF(i,j,k+1)*FCP(i,j,k));
-                CF(i,j,k) = cff_BCP * FCP(i,j,k-1);
-                gls(i,j,k,nnew) = cff_BCP * (gls(i,j,k,nnew) - FCP(i,j,k)*gls(i,j,k+1,nnew));
+                const Real up = FCP(i,j,k) + upW(k);
+                cff_BCP = one / (BCP(i,j,k)+dgW(k)-CF(i,j,k+1)*up);
+                CF(i,j,k) = cff_BCP * (FCP(i,j,k-1) + ((k > 1) ? loW(k) : Real(0.0)));
+                gls(i,j,k,nnew) = cff_BCP * (gls(i,j,k,nnew) - up*gls(i,j,k+1,nnew));
             }
             gls(i,j,1,nnew) = gls(i,j,1,nnew)-cff_BCP*gls_fluxb;
             gls(i,j,1,nnew) = std::max(gls(i,j,1,nnew), gls_Pmin);

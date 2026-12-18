@@ -1235,6 +1235,39 @@ Plotfile variable tests
 
 The half values are in the top and bottom cells, whose surface and bottom w-levels start at zero.
 
+.. _sec:ci-vert-adv-implicit-tests:
+
+Implicit vertical advection tests
+---------------------------------
+
+These cover **remora.vert_adv_implicit**. Courant limits of 0.02 (**remora.vert_adv_cu_max** and
+**remora.vert_adv_cu_max_uv**) force the split on: its implicit part takes most of W wherever W is not
+zero.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | the salinity, uniform at 35 with no source, stays 35    |
+| implicit                        |          |                                                         |
+|                                 |          | to 1e-9 after 100 steps                                 |
++---------------------------------+----------+---------------------------------------------------------+
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | the option changes the answer after 100 steps           |
+| implicit_engaged                |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+| Advection_3L_conservation\_     | 80 80 16 | with three levels and refluxing, the drift of the       |
+| vert_adv_implicit               |          |                                                         |
+|                                 |          | tracer total over 20 steps stays below 1e-10            |
++---------------------------------+----------+---------------------------------------------------------+
+| Advection_3L_conservation\_     | 80 80 16 | the option changes the answer after 20 steps            |
+| vert_adv_implicit_engaged       |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+
+Uniform salinity and a conserved tracer total also hold when the split never engages, so each of the
+first and third tests has an ``_engaged`` partner that fails if the option leaves the answer unchanged.
+Upwelling runs 100 steps because before that W is too weak for the split to change the answer by more
+than 1e-11. The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls
+solves: the salinity does not depend on them, and the ``_engaged`` test only needs the answer to change.
+
 Nightly Regression Tests on CPU
 -------------------------------
 And the following are currently tested nighly on CPU.

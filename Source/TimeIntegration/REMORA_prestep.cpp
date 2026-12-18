@@ -69,6 +69,24 @@ REMORA::prestep (int lev,
     }
 #endif
 
+    // remora.vert_adv_implicit: the implicit part of this W is kept for advance_3d's
+    // momentum update (rhs_uv_3d takes the explicit part, in mf_W)
+    const bool implicit_w = solverChoice.vert_adv_implicit;
+    if (implicit_w) {
+        if (int(vec_Wi.size()) <= lev) { vec_Wi.resize(lev+1); }
+        const BoxArray wba = convert(S_new.boxArray(), IntVect(0,0,1));
+        if (!vec_Wi[lev] || vec_Wi[lev]->boxArray() != wba ||
+            vec_Wi[lev]->DistributionMap() != S_new.DistributionMap()) {
+            vec_Wi[lev] = std::make_unique<MultiFab>(wba, S_new.DistributionMap(), 1,
+                                                     IntVect(NGROW+1,NGROW+1,0));
+            vec_Wi[lev]->setVal(zero);
+        }
+    }
+    // The tracer predictor's time step: half a step on the first step, (1 - GammaT) dt after,
+    // with GammaT = 1/6 (the weights it goes with are in prestep_t_advection). Both the
+    // predictor and its split of W use it.
+    const Real dtau_pred = (iic == ntfirst) ? Real(0.5)*dt_lev : (one - one/Real(6.0))*dt_lev;
+
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -133,6 +151,21 @@ REMORA::prestep (int lev,
         // no column is written by two tiles; the advection reads W on the tile's own cells.
         compute_W(gbx1D, W, Huon, Hvom, z_w, h, N);
 
+        // remora.vert_adv_implicit: the tracer predictor splits W with its own time step.
+        // Afterwards W itself is split with the full step and the momentum Courant limit:
+        // mf_W keeps the explicit part (rhs_uv_3d, gls_prestep) and vec_Wi the implicit one.
+        FArrayBox fab_Wtr;
+        Array4<Real const> W_tr = W;
+        Array4<Real const> Wi_tr;
+        Array4<Real const> const& mskr = vec_mskr[lev]->const_array(mfi);
+        if (implicit_w) {
+            fab_Wtr.resize(surroundingNodes(gbx1,2), 2, The_Async_Arena());
+            split_W(gbx1D, W, fab_Wtr.array(0), fab_Wtr.array(1), Huon, Hvom, Hz, pm, pn, mskr,
+                    N, dtau_pred, solverChoice.vert_adv_cu_max);
+            W_tr  = fab_Wtr.const_array(0);
+            Wi_tr = fab_Wtr.const_array(1);
+        }
+
         for (int i_comp=0; i_comp < ncons; i_comp++) {
             Array4<Real> const& sstore = (vec_sstore[lev])->array(mfi,i_comp);
 #ifdef REMORA_USE_NETCDF
@@ -151,9 +184,14 @@ REMORA::prestep (int lev,
             // every component's advection. So it still reads the value S_new came in with.
             prestep_t_advection(lev, bx, S_old.array(mfi,i_comp),
                                 S_new.array(mfi,i_comp), Hz, Huon, Hvom,
-                                W, FC, sstore, pm, pn, msku, mskv, river_pos,
+                                W_tr, Wi_tr, FC, sstore, pm, pn, msku, mskv, river_pos,
                                 river_source, iic, ntfirst,
-                                nrhs, N, dt_lev);
+                                nrhs, N, dtau_pred);
+        }
+
+        if (implicit_w) {
+            split_W(gbx1D, W, W, vec_Wi[lev]->array(mfi), Huon, Hvom, Hz, pm, pn, mskr,
+                    N, dt_lev, solverChoice.vert_adv_cu_max_uv);
         }
 
         // akt_comp maps each tracer onto the vertical diffusivity it mixes with: its own for
@@ -180,7 +218,6 @@ REMORA::prestep (int lev,
             const JerlovCoefficients jc = jerlov_coefficients(solverChoice.jerlov_type);
             const Real Hscale2 = one / (solverChoice.rho0 * Cp);
             Array4<Real const> const& srflx = vec_srflx[lev]->const_array(mfi);
-            Array4<Real const> const& mskr  = vec_mskr[lev]->const_array(mfi);
             Array4<Real> const& temp = S_new.array(mfi, Temp_comp);
 
             ParallelFor(surroundingNodes(bx,2), [=] AMREX_GPU_DEVICE (int i, int j, int k)

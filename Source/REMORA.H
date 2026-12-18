@@ -888,6 +888,9 @@ public:
 
     /** \brief additional scratch space for calculations on temp, salt, etc */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_sstore;
+    /** implicit part of W (remora.vert_adv_implicit): prestep's, for the momentum update at
+     *  the start of advance_3d, then advance_3d's own, for the tracers */
+    amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Wi;
 
     /** \brief density perturbation */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_rhoS;
@@ -1118,6 +1121,7 @@ public:
                         const amrex::Array4<amrex::Real      >& Huon,
                         const amrex::Array4<amrex::Real      >& Hvom,
                         const amrex::Array4<amrex::Real const>& W,
+                        const amrex::Array4<amrex::Real const>& Wi,
                         const amrex::Array4<amrex::Real      >& FC,
                         const amrex::Array4<amrex::Real      >& sstore,
                         const amrex::Array4<amrex::Real const>& pm,
@@ -1127,7 +1131,7 @@ public:
                         const amrex::Array4<int         const>& river_pos,
                         const amrex::Array4<amrex::Real const>& river_source,
                         int iic, int ntfirst, int nrhs, int N,
-                        const amrex::Real dt_lev);
+                        const amrex::Real dtau);
 
     /** \brief RHS terms for tracer */
     void rhs_t_3d (int lev,
@@ -1279,6 +1283,29 @@ public:
                            const amrex::Array4<amrex::Real const>& z_w,
                            const amrex::Array4<amrex::Real const>& h,
                            const int N);
+
+    /** \brief Split W into explicit and implicit parts (adaptive implicit vertical advection) */
+    static void split_W (const amrex::Box& bx2d,
+                         const amrex::Array4<amrex::Real const>& W,
+                         const amrex::Array4<amrex::Real      >& We,
+                         const amrex::Array4<amrex::Real      >& Wi,
+                         const amrex::Array4<amrex::Real const>& Huon,
+                         const amrex::Array4<amrex::Real const>& Hvom,
+                         const amrex::Array4<amrex::Real const>& Hz,
+                         const amrex::Array4<amrex::Real const>& pm,
+                         const amrex::Array4<amrex::Real const>& pn,
+                         const amrex::Array4<amrex::Real const>& mskr,
+                         const int N, const amrex::Real dtau, const amrex::Real cu_max);
+
+    /** \brief Implicit upwind vertical advection with the implicit part of W */
+    static void implicit_vert_adv (const amrex::Box& phi_bx,
+                                   const int ioff, const int joff,
+                                   const amrex::Array4<amrex::Real      >& phi,
+                                   const amrex::Array4<amrex::Real const>& Hd,
+                                   const amrex::Array4<amrex::Real const>& Wi,
+                                   const amrex::Array4<amrex::Real const>& pm,
+                                   const amrex::Array4<amrex::Real const>& pn,
+                                   const int nnew, const int N, const amrex::Real dtau);
 
     /** \brief Velocity across the w-levels (omega, m/s) from the given mass fluxes */
     void compute_omega (int lev, amrex::MultiFab& mf_omega,

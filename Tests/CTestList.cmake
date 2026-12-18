@@ -1789,3 +1789,25 @@ compose_test_input(GLS_MY25_layout Seamount GLS_Seamount_layout)
 add_test_layout(GLS_MY25_layout GLS_MY25_layout remora_gls_correction
   "plt00003" "chk00003" "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=8 8 1024000"
   "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=1024000 1024000 1024000")
+
+# remora.vert_adv_implicit, forced on everywhere by Courant limits of 0.02 (the split takes
+# most of W implicitly wherever it is not zero). Upwelling's salt is uniform and has no source,
+# so the implicit tracer solves, and the thickness they divide by, must keep it at 35.
+# 100 steps: before that W is too weak for the split to change the answer. The _engaged tests
+# make the option change the answer, so neither the extrema test nor the conservation test
+# below can pass because the split never engaged. Nothing here checks the implicit terms in
+# the tke and gls solves: salt does not depend on them, and _engaged only needs a change.
+compose_test_input(Upwelling_GLS_vert_adv_implicit Upwelling_GLS)
+add_test_extrema(Upwelling_GLS_vert_adv_implicit "remora_exec" "plt00100" 1e-9 salt 35 35)
+compose_test_input(Upwelling_GLS_vert_adv_implicit_engaged Upwelling_GLS)
+add_test_r_selfdiffer(Upwelling_GLS_vert_adv_implicit_engaged "remora_exec" "plt00100"
+    "remora.max_step=100 remora.plot_int=100 remora.vert_adv_implicit=false"
+    "remora.max_step=100 remora.plot_int=100 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02")
+# Three levels with refluxing, the split forced on: the tracer total must still hold.
+add_test_conservation(Advection_3L_conservation_vert_adv_implicit Advection_3L_conservation "remora_exec"
+                      "remora.max_step=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02"
+                      tracer 1e-10 below)
+compose_test_input(Advection_3L_conservation_vert_adv_implicit_engaged Advection_3L_conservation)
+add_test_r_selfdiffer(Advection_3L_conservation_vert_adv_implicit_engaged "remora_exec" "plt00020"
+    "remora.max_step=20 remora.plot_int=20 remora.vert_adv_implicit=false"
+    "remora.max_step=20 remora.plot_int=20 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02")

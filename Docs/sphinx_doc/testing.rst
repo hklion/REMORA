@@ -160,6 +160,18 @@ close TKE comparison can miss differences in the evolving turbulence. Agreement
 of the isolated closure equations does not establish agreement of the complete
 models.
 
+Implicit vertical advection checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R vert_adv_implicit --output-on-failure`` for the four checks of
+**remora.vert_adv_implicit**, with the split forced on by Courant limits of 0.02 (see
+:ref:`sec:ci-vert-adv-implicit-tests`). ``Upwelling_GLS_vert_adv_implicit`` checks that uniform
+salinity stays uniform, and ``Advection_3L_conservation_vert_adv_implicit`` that a three-level run
+with refluxing conserves its tracer. ``Upwelling_GLS_vert_adv_implicit_engaged`` and
+``Advection_3L_conservation_vert_adv_implicit_engaged`` fail if the option leaves the answer
+unchanged, so the first two cannot pass because the split never engaged. None of the four checks
+the implicit terms in the tke and gls solves.
+
 Adding Tests
 ~~~~~~~~~~~~
 

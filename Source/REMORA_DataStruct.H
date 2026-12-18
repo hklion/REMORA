@@ -266,6 +266,17 @@ struct SolverChoice {
 
         pp.queryAdd("bulk_fluxes",bulk_fluxes);
         pp.queryAdd("shortwave_penetration", shortwave_penetration);
+
+        // Adaptive implicit vertical advection, as ucla-roms (omega.F): the part of W that
+        // would push the Courant number past cu_max is advected implicitly. Tracers take
+        // cu_max = 1 by default. Momentum is stepped with AB3, whose explicit limit is
+        // tighter, so it takes half that.
+        pp.queryAdd("vert_adv_implicit", vert_adv_implicit);
+        pp.queryAdd("vert_adv_cu_max", vert_adv_cu_max);
+        pp.queryAdd("vert_adv_cu_max_uv", vert_adv_cu_max_uv);
+        if (vert_adv_implicit && (vert_adv_cu_max <= 0 || vert_adv_cu_max_uv <= 0)) {
+            amrex::Abort("remora.vert_adv_cu_max and remora.vert_adv_cu_max_uv must be positive");
+        }
         {
             std::string jerlov_string = "I";
             pp.queryAdd("jerlov_type", jerlov_string);
@@ -1017,6 +1028,11 @@ struct SolverChoice {
     // Absorb the shortwave part of the surface heat flux over depth with a Jerlov
     // double-exponential profile (ROMS SOLAR_SOURCE), instead of all in the top cell
     bool        shortwave_penetration = false;
+    // Adaptive implicit vertical advection (ucla-roms omega.F) and its Courant limits for
+    // the explicit part of W: tracers, and u and v
+    bool        vert_adv_implicit     = false;
+    amrex::Real vert_adv_cu_max       = amrex::Real(1.0);
+    amrex::Real vert_adv_cu_max_uv    = amrex::Real(0.5);
     // Jerlov water type, whose coefficients jerlov_coefficients gives
     JerlovType  jerlov_type           = JerlovType::I;
     // The COARE version of the bulk flux's Charnock parameter and scalar roughness

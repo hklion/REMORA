@@ -2221,6 +2221,42 @@ List of Parameters
 |                                               |                             |                   |             |
 |                                               | of momenta                  |                   |             |
 +-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_implicit**                  | Advect the part of the      | true / false      | false       |
+|                                               |                             |                   |             |
+|                                               | vertical volume flux that   |                   |             |
+|                                               |                             |                   |             |
+|                                               | would exceed the Courant    |                   |             |
+|                                               |                             |                   |             |
+|                                               | limit implicitly            |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_cu_max**                    | Courant limit for the       | Positive number   | 1.0         |
+|                                               |                             |                   |             |
+|                                               | explicit part: tracers      |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_cu_max_uv**                 | Courant limit for the       | Positive number   | 0.5         |
+|                                               |                             |                   |             |
+|                                               | explicit part: u and v      |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+
+With **remora.vert_adv_implicit**, REMORA splits the vertical volume flux in each column into an
+explicit part, advected with the usual scheme, and an implicit remainder, advected with first-order
+upwind differences and backward Euler (one tridiagonal solve per column). This is the adaptive
+implicit vertical advection of ucla-roms (Shchepetkin 2015, *Ocean Modelling* 91).
+
+- Where the explicit Courant number at a w-level stays below 0.6 of the limit, all of the flux is
+  explicit. The Courant number counts the vertical flux and the larger horizontal outflow of the two
+  cells the level separates. So where Courant numbers are low, results change only at round-off.
+- Above that, the explicit part levels off smoothly and never takes the Courant number past the
+  limit.
+- The thickness the implicit solve uses is the one the explicit update divided by, so a uniform
+  tracer stays uniform.
+- Momentum takes a lower limit by default because it is stepped with AB3.
+- GLS advects tke and gls with the implicit part too, with first-order upwind differences in its
+  implicit vertical solve.
+
+This lets thin layers, such as those near the surface in shallow water on a strongly stretched
+grid, take a step that explicit vertical advection could not. Where the implicit part acts, it is
+more diffusive than explicit advection at a shorter step.
 
 Vertical Stretch parameters
 ===========================
