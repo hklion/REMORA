@@ -1957,6 +1957,10 @@ selectors accept ``constant``, ``analytic``, or ``netcdf``. ``lwrad_type`` and
 ``eminusp_type`` also accept ``computed``, which uses REMORA's internal longwave
 or evaporation-minus-rain diagnostic path.
 
+When the driver supplies the air humidity, it sends a negative value for a cell the
+atmosphere has no value for, such as a cell outside the atmosphere's grid or a land
+cell. That cell takes **remora.air_humidity** instead.
+
 The source selector parameters are:
 
 +---------------------------+-----------------------------------------------+-----------------------------+-------------+

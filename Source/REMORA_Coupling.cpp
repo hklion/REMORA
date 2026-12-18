@@ -683,6 +683,32 @@ REMORA::PackSurfaceCurrents (MultiFab& east_dst, MultiFab& north_dst,
     RemapOrCopy(north, north_dst, weight_o2a_mf, index_o2a_mf, max_stencil_size, dst_land_mask);
 }
 
+namespace {
+// Sets every negative air humidity in the driver's states to hair. The driver sends a negative
+// humidity where the atmosphere has no value for a cell (a cell it does not cover, or land),
+// and the cell takes the constant remora.air_humidity instead. This runs before anything
+// reads the states, so the interpolation onto finer levels never mixes the negative value
+// with real ones. It changes the driver's own buffers, so applying the same buffers again
+// leaves them as they are.
+void
+replace_missing_driver_humidity (const Vector<MultiFab*>& states, Real hair)
+{
+    if (states.size() <= AtmosState::Qair || states[AtmosState::Qair] == nullptr) { return; }
+    MultiFab& qair = *states[AtmosState::Qair];
+    const IntVect ng = qair.nGrowVect();
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for (MFIter mfi(qair, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        auto const& q = qair.array(mfi);
+        ParallelFor(mfi.growntilebox(ng), [=] AMREX_GPU_DEVICE (int i, int j, int k)
+        {
+            if (q(i,j,k) < Real(0.0)) { q(i,j,k) = hair; }
+        });
+    }
+}
+}
+
 /*
  * \brief Receives atmospheric states from the driver and applies unit conversions.
  */
@@ -695,6 +721,7 @@ REMORA::ApplyAtmosphericStates (const Vector<MultiFab*>& states, Real /*time*/)
     driver_atmos_state_from_driver.fill(false);
     if (finest_level < 0) { return; }
 
+    replace_missing_driver_humidity(states, solverChoice.Hair);
     apply_atmospheric_states_on_level(0, states);
     fill_driver_fields_on_finer_levels();
 }
@@ -709,6 +736,10 @@ REMORA::ApplyAtmosphericStatesOnLevels (const Vector<Vector<MultiFab*>>& states,
     driver_atmos_state_from_driver.fill(false);
     if (finest_level < 0 || states.empty()) { return; }
 
+    // Every level's states, before level 0's are interpolated onto the finer levels
+    for (const auto& states_lev : states) {
+        replace_missing_driver_humidity(states_lev, solverChoice.Hair);
+    }
     apply_atmospheric_states_on_level(0, states[0]);
     apply_driver_lanes_on_finer_levels(states, coverage);
 }
