@@ -2001,7 +2001,7 @@ Constant-valued bulk inputs are set with:
 +--------------------------------------+----------------------------------------+-------------------+----------------+
 | **remora.air_temperature**           | Constant air temperature [C]           | Real number       | 23.567         |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
-| **remora.air_humidity**              | Constant humidity [fraction or kg/kg]  | Real number       | 0.776          |
+| **remora.air_humidity**              | Constant humidity [fraction or g/kg]   | Real number       | 0.776          |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
 | **remora.air_pressure**              | Constant air pressure [hPa]            | Real number       | 1013.48        |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
@@ -2186,9 +2186,15 @@ still accepted for compatibility; setting one to true maps the corresponding
 is also accepted as an alias for ``longwave_is_net``; when true and no
 ``lwrad_type`` is provided, it selects ``netcdf`` to preserve existing inputs.
 
-The **qair_is_percent** flag should be set to true if the relative humidity
-in the NetCDF file is stored as a percentage (0-100) rather than as a
-fraction (0-1).
+Air humidity below 2 is read as a relative humidity fraction, and 2 or more as
+specific humidity in g/kg, as in ROMS. Specific humidity in kg/kg would be read
+as a very low relative humidity. Give specific humidity only when the longwave
+radiation is read or coupled: with ``remora.lwrad_type = computed``, the
+longwave formula reads the value as a fraction whatever its size. The
+**qair_is_percent** flag should be set to
+true if the relative humidity in the NetCDF file is stored as a percentage
+(0-100) rather than as a fraction (0-1). A coupling driver supplies relative
+humidity as a fraction.
 
 Numerical Algorithms
 ====================

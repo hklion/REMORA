@@ -274,7 +274,7 @@ public:
      *                    Uwind/Vwind: eastward and northward 10-m winds [m/s], turned
      *                    here onto the grid's axes with the grid angle (both or neither);
      *                    Pair: mean sea-level pressure [Pa, converted to mb];
-     *                    Qair: near-surface specific humidity [kg/kg];
+     *                    Qair: near-surface relative humidity [0-1];
      *                    Tair: 2-m air temperature [K, converted to degC];
      *                    Cloud: cloud fraction [0-1];
      *                    Rain: precipitation rate [kg/m^2/s];
@@ -684,7 +684,7 @@ public:
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_vwind;
     /** \brief Air temperature [°C], defined at rho-points */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Tair;
-    /** \brief Specific humidity [kg/kg], defined at rho-points */
+    /** \brief Relative humidity [0-1], or specific humidity [g/kg] if >= 2, at rho-points */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_qair;
     /** \brief Air pressure [mb], defined at rho-points */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Pair;
@@ -2076,7 +2076,7 @@ private:
     std::unique_ptr<NCTimeSeries> Vwind_data_from_file;
     /** \brief Data container for air temperature read from file */
     std::unique_ptr<NCTimeSeries> Tair_data_from_file;
-    /** \brief Data container for specific humidity read from file */
+    /** \brief Data container for air humidity read from file */
     std::unique_ptr<NCTimeSeries> qair_data_from_file;
     /** \brief Data container for air pressure read from file */
     std::unique_ptr<NCTimeSeries> Pair_data_from_file;

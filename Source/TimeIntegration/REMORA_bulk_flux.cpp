@@ -11,7 +11,7 @@ using namespace amrex;
  * @param[in   ] mf_uwind       u-direction wind dvelocity
  * @param[in   ] mf_vwind       v-direction wind dvelocity
  * @param[in   ] mf_Tair        air temperature [°C]
- * @param[in   ] mf_qair        specific humidity [kg/kg]
+ * @param[in   ] mf_qair        relative humidity [0-1], or specific humidity [g/kg] if >= 2
  * @param[in   ] mf_Pair        air pressure [mb]
  * @param[in   ] mf_srflx       shortwave radiation flux [W/m²]
  * @param[in   ] mf_longwave_down external longwave radiation flux [W/m²]
@@ -104,7 +104,7 @@ REMORA::bulk_fluxes (int lev, MultiFab* mf_cons, MultiFab* mf_uwind, MultiFab* m
             Real PairM = Pair_arr(i,j,0);  // Air pressure [mb]
             Real TairC = Tair_arr(i,j,0);  // Air temperature [°C]
             Real TairK = TairC + Real(273.16); // Air temperature [K]
-            Real Hair = qair_arr(i,j,0);   // Specific humidity [kg/kg] or RH [fraction]
+            Real Hair = qair_arr(i,j,0);   // RH [0-1], or specific humidity [g/kg] if >= 2
             Real RH = Hair;
             Real srflux = srflx_arr(i,j,0); // Shortwave radiation flux [W/m²]
             Real cloud = cloud_arr(i,j,0);  // Cloud cover fraction [0-1]

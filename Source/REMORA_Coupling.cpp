@@ -809,7 +809,7 @@ REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& sta
         }
     }
 
-    // Specific humidity (kg/kg), cloud fraction [0-1], rain, SW/LW radiation: no unit
+    // Relative humidity [0-1], cloud fraction [0-1], rain, SW/LW radiation: no unit
     // conversion
     const std::pair<int, Vector<std::unique_ptr<MultiFab>>*> unconverted[] = {
         {AtmosState::Qair, &vec_qair},   {AtmosState::Cloud, &vec_cloud},
