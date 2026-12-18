@@ -541,6 +541,12 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       | volume     |                                                |
 +---------------------------------------+------------+------------------------------------------------+
+| DogboneAnalytic_energy                | kinetic +  | on one level without drag or mixing, the sum   |
+|                                       |            |                                                |
+|                                       | potential  | drifts below 1e-4 while potential energy alone |
+|                                       |            |                                                |
+|                                       | energy     | drifts above 5e-3                              |
++---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation       | volume     | the default subcycling path drifts below 1e-7  |
 +---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation_cons  | volume     | with the two ghost-band free-surface options   |

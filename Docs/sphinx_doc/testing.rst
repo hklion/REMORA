@@ -258,7 +258,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_conservation``
     Assert how far an integrated quantity drifts over a run, from the integrated-quantity log. The second
     argument names the input file, so several tests can share one case under different options, and the
-    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. An
+    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. A column
+    can be a sum of columns, such as ``kineng+poteng``. An
     ``above`` bound is a control: it asserts the case drifts without the correction under test, so its
     ``below`` partner cannot pass because the case has stopped exercising anything.
 

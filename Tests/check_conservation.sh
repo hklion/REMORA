@@ -6,7 +6,7 @@
 #
 # Reads a remora.data_log table -- a header row of column names, then one row per
 # remora.sum_interval -- and compares the last row against the first as a relative drift,
-# |last - first| / |first|.
+# |last - first| / |first|. A column may be a sum of columns, such as kineng+poteng.
 #
 # The "above" mode is the one that keeps these tests honest. A conservation test that only
 # ever asserts "drift is small" passes just as well when the case has nothing to conserve:
@@ -45,15 +45,18 @@ while [ "$#" -ge 3 ]; do
 
     RESULT=$(awk -v col="$COLUMN" -v bound="$BOUND" -v mode="$MODE" '
         NR == 1 {
-            for (i = 1; i <= NF; i++) { if ($i == col) { c = i } }
-            if (!c) { print "NOCOL"; exit }
+            n = split(col, names, "+")
+            for (m = 1; m <= n; m++) {
+                for (i = 1; i <= NF; i++) { if ($i == names[m]) { c[m] = i } }
+                if (!c[m]) { print "NOCOL"; missing = 1; exit }
+            }
             next
         }
         NF == 0 { next }
-        !seen  { first = $c; seen = 1 }
-                 { last = $c }
+                 { last = 0; for (m = 1; m <= n; m++) { last += $(c[m]) } }
+        !seen  { first = last; seen = 1 }
         END {
-            if (!c) { exit }
+            if (missing) { exit }
             if (first == 0) { print "ZEROFIRST"; exit }
             drift = (last - first) / first
             if (drift < 0) { drift = -drift }

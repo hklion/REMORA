@@ -1034,6 +1034,13 @@ add_test_conservation(Advection_conservation_baseline Advection_ML_subcycle "rem
                       "remora.max_step=20 amr.max_level=0"
                       tracer 1e-12 below volume 1e-12 below)
 
+# Closed basin with no drag or mixing, so the kinetic energy of the collapsing free-surface bump
+# can only come from potential energy. The two change by 1% of the potential energy and their
+# sum by 4e-5, which is the time-stepping error: it halves with the time step.
+add_test_conservation(DogboneAnalytic_energy DogboneAnalytic_ML_subcycle "remora_exec"
+                      "remora.max_step=20 amr.max_level=0 remora.rdrag2=0 remora.Akv_bak=0 remora.Akt_bak=0 remora.uv_horizontal_advection_scheme=centered2"
+                      kineng+poteng 1e-4 below poteng 5e-3 above)
+
 # Volume is the integral of the free surface, so what costs it here is how that surface is
 # written in the fine ghost band. REMORA writes it as ROMS's put_refine2d does -- every
 # leapfrog record plus Zt_avg1 (cf_fill_all_kcomp), interpolated onto the child's sub-time

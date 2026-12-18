@@ -354,6 +354,8 @@ public:
 
     /** \brief Integrate conserved quantities for diagnostics */
     void sum_integrated_quantities (amrex::Real time);
+    /** \brief Potential energy per unit volume, divided by rho0, from the current state */
+    void potential_energy_density (int lev, amrex::MultiFab& poteng);
 
     /** \brief Perform the volume-weighted sum */
     amrex::Real

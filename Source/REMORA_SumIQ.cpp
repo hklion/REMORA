@@ -35,11 +35,13 @@ REMORA::sum_integrated_quantities(Real time)
 
     Vector<Real> tracer_ml(n_tracers, zero);
     Real kineng_ml = zero;
+    Real poteng_ml = zero;
     Real volume_ml = zero;
     Real max_vel_ml = zero;
 
     Vector<Real> tracer_sl(n_tracers, zero);
     Real kineng_sl = zero;
+    Real poteng_sl = zero;
     Real volume_sl = zero;
     Real max_vel_sl = zero;
 
@@ -50,6 +52,7 @@ REMORA::sum_integrated_quantities(Real time)
     for (int lev = 0; lev <= finest_level; lev++)
     {
         MultiFab kineng_mf(grids[lev], dmap[lev], 1, 0);
+        MultiFab poteng_mf(grids[lev], dmap[lev], 1, 0);
         MultiFab ones_mf(grids[lev], dmap[lev], 1, 0);
         ones_mf.setVal(one);
 
@@ -69,11 +72,14 @@ REMORA::sum_integrated_quantities(Real time)
             });
         } // mfi
 
+        potential_energy_density(lev, poteng_mf);
+
         const int icomp = 0;
         Real max_vel_local = std::sqrt(two * kineng_mf.max(icomp));
 
         if (lev==0) {
           kineng_sl = volWgtSumMF(lev,kineng_mf,0,local,false);
+          poteng_sl = volWgtSumMF(lev,poteng_mf,0,local,false);
           volume_sl = volWgtSumMF(lev,ones_mf  ,0,local,false);
           max_vel_sl = max_vel_local;
         }
@@ -82,20 +88,23 @@ REMORA::sum_integrated_quantities(Real time)
             tracer_ml[t] += volWgtSumMF(lev,*cons_new[lev],Tracer_comp+t,local,true);
         }
         kineng_ml += volWgtSumMF(lev,kineng_mf     ,             0,local,true);
+        poteng_ml += volWgtSumMF(lev,poteng_mf     ,             0,local,true);
         volume_ml += volWgtSumMF(lev,ones_mf       ,             0,local,true);
         max_vel_ml = std::max(max_vel_ml, max_vel_local);
     }
 
     if (verbose > 0) {
-        // Layout: every tracer's single-level sum, then kineng/volume, then the same
+        // Layout: every tracer's single-level sum, then kineng/poteng/volume, then the same
         // for the multi-level sums. Unpacked below in the same order.
         Vector<Real> sum_vars;
-        sum_vars.reserve(2*n_tracers + 4);
+        sum_vars.reserve(2*n_tracers + 6);
         for (int t = 0; t < n_tracers; ++t) { sum_vars.push_back(tracer_sl[t]); }
         sum_vars.push_back(kineng_sl);
+        sum_vars.push_back(poteng_sl);
         sum_vars.push_back(volume_sl);
         for (int t = 0; t < n_tracers; ++t) { sum_vars.push_back(tracer_ml[t]); }
         sum_vars.push_back(kineng_ml);
+        sum_vars.push_back(poteng_ml);
         sum_vars.push_back(volume_ml);
         const int n_sum_vars = static_cast<int>(sum_vars.size());
 
@@ -113,9 +122,11 @@ REMORA::sum_integrated_quantities(Real time)
             int i = 0;
             for (int t = 0; t < n_tracers; ++t) { tracer_sl[t] = sum_vars[i++]; }
             kineng_sl = sum_vars[i++];
+            poteng_sl = sum_vars[i++];
             volume_sl = sum_vars[i++];
             for (int t = 0; t < n_tracers; ++t) { tracer_ml[t] = sum_vars[i++]; }
             kineng_ml = sum_vars[i++];
+            poteng_ml = sum_vars[i++];
             volume_ml = sum_vars[i++];
             int j = 0;
             max_vel_sl = max_vars[j++];
@@ -138,6 +149,8 @@ REMORA::sum_integrated_quantities(Real time)
                 }
                 amrex::Print() << std::setw(namewidth) << std::left << "KIN. ENG." << std::right
                                << " = " << std::setw(datwidth) << std::setprecision(datprecision) << kineng_sl  << '\n';
+                amrex::Print() << std::setw(namewidth) << std::left << "POT. ENG." << std::right
+                               << " = " << std::setw(datwidth) << std::setprecision(datprecision) << poteng_sl  << '\n';
                 amrex::Print() << std::setw(namewidth) << std::left << "VOLUME" << std::right
                                << " = " << std::setw(datwidth) << std::setprecision(datprecision) << volume_sl  << '\n';
                 amrex::Print() << std::setw(namewidth) << std::left << "MAX. VEL." << std::right
@@ -154,6 +167,9 @@ REMORA::sum_integrated_quantities(Real time)
                 amrex::Print() << std::setw(namewidth) << std::left << "KIN. ENG." << std::right
                                << " SL/ML = " << std::setw(datwidth) << std::setprecision(datprecision) << kineng_sl  << ' '
                                               << std::setw(datwidth) << std::setprecision(datprecision) << kineng_ml << '\n';
+                amrex::Print() << std::setw(namewidth) << std::left << "POT. ENG." << std::right
+                               << " SL/ML = " << std::setw(datwidth) << std::setprecision(datprecision) << poteng_sl  << ' '
+                                              << std::setw(datwidth) << std::setprecision(datprecision) << poteng_ml << '\n';
                 amrex::Print() << std::setw(namewidth) << std::left << "VOLUME" << std::right
                                << " SL/ML = " << std::setw(datwidth) << std::setprecision(datprecision) << volume_sl  << ' '
                                               << std::setw(datwidth) << std::setprecision(datprecision) << volume_ml << '\n';
@@ -173,6 +189,7 @@ REMORA::sum_integrated_quantities(Real time)
                         data_log1 << std::setw(datwidth) << "kineng";
                         data_log1 << std::setw(datwidth) << "volume";
                         data_log1 << std::setw(datwidth) << "max_vel";
+                        data_log1 << std::setw(datwidth) << "poteng";
                         data_log1 << std::endl;
                     }
 
@@ -188,6 +205,8 @@ REMORA::sum_integrated_quantities(Real time)
                             << volume_ml;
                   data_log1 << std::setw(datwidth) << std::setprecision(datprecision)
                             << max_vel_ml;
+                  data_log1 << std::setw(datwidth) << std::setprecision(datprecision)
+                            << poteng_ml;
                   data_log1 << std::endl;
               }
             }
@@ -196,6 +215,55 @@ REMORA::sum_integrated_quantities(Real time)
         });
 #endif
     }
+}
+
+/**
+ * @param[in   ] lev      level to calculate on
+ * @param[  out] poteng   potential energy per unit volume, divided by rho0 (m2/s2)
+ */
+void
+REMORA::potential_energy_density (int lev, MultiFab& poteng)
+{
+    BL_PROFILE("REMORA::potential_energy_density()");
+
+    const int N = Geom(lev).Domain().size()[2]-1;
+    const Real gorho0 = solverChoice.g / solverChoice.rho0;
+
+#ifdef _OPENMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for (MFIter mfi(poteng, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.tilebox();
+        const Box bxD = makeSlab(bx,2,0);
+
+        // The stored density is from the start of the step, so compute it from the current
+        // tracers. Only rho is used below; rho_eos also needs somewhere to put the others.
+        FArrayBox fab_rho (bx ,1,The_Async_Arena());
+        FArrayBox fab_rhoA(bxD,1,The_Async_Arena());
+        FArrayBox fab_rhoS(bxD,1,The_Async_Arena());
+        FArrayBox fab_bvf (surroundingNodes(bx,2),1,The_Async_Arena());
+
+        const Array4<const Real> z_w  = vec_z_w[lev]->const_array(mfi);
+        const Array4<const Real> mskr = vec_mskr[lev]->const_array(mfi);
+
+        rho_eos(bx, cons_new[lev]->const_array(mfi), fab_rho.array(), fab_rhoA.array(),
+                fab_rhoS.array(), fab_bvf.array(), Array4<Real>(), Array4<Real>(),
+                Array4<Real>(), Array4<Real>(), vec_Hz[lev]->const_array(mfi), z_w,
+                vec_z_r[lev]->const_array(mfi), vec_h[lev]->const_array(mfi), mskr, N);
+
+        const Array4<const Real> rho = fab_rho.const_array();
+        const Array4<      Real> pe  = poteng.array(mfi);
+        ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
+        {
+            // rho is the density less 1000 kg/m3. The column integral of 1000*z is
+            // 500*(zeta^2 - h^2). Its h^2 part never changes and would hide the rest, so only
+            // the zeta^2 part is kept, spread evenly over the column.
+            const Real zeta  = z_w(i,j,N+1);
+            const Real depth = zeta - z_w(i,j,0);
+            const Real zmid  = Real(0.5) * (z_w(i,j,k) + z_w(i,j,k+1));
+            pe(i,j,k) = gorho0 * (rho(i,j,k)*zmid + Real(500.0)*zeta*zeta/depth) * mskr(i,j,0);
+        });
+    } // mfi
 }
 
 /**
