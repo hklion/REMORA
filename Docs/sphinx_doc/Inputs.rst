@@ -2166,7 +2166,10 @@ is also accepted as an alias for ``longwave_is_net``; when true and no
 
 Air humidity below 2 is read as a relative humidity fraction, and 2 or more as
 specific humidity in g/kg, as in ROMS. Specific humidity in kg/kg would be read
-as a very low relative humidity. The **qair_is_percent** flag should be set to
+as a very low relative humidity. Give specific humidity only when the longwave
+radiation is read or coupled: with ``remora.lwrad_type = computed``, the
+longwave formula reads the value as a fraction whatever its size. The
+**qair_is_percent** flag should be set to
 true if the relative humidity in the NetCDF file is stored as a percentage
 (0-100) rather than as a fraction (0-1). A coupling driver supplies relative
 humidity as a fraction.
