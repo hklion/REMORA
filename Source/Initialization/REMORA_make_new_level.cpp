@@ -1199,7 +1199,7 @@ REMORA::set_grid_scale (int lev)
                 vec[lev].reset(new MultiFab(c.layout->boxArray(), c.layout->DistributionMap(),
                                             1, c.layout->nGrowVect()));
                 interp_staggered_coords_from_coarse(lev, *vec[lev], *vec[lev-1], c.period);
-                vec[lev]->FillBoundary(geom[lev].periodicity());
+                fill_coordinate_ghost_cells(*vec[lev], geom[lev]);
             }
 
             int rrx = ref_ratio[lev-1][0];

@@ -1460,6 +1460,16 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     add_test_restart_layout(IdealMiniGrid_ML_restart_layout "remora_exec" "plt00010" "chk00005"
                             "chk00010" "amr.max_grid_size=4"
                             "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0 "Remaking level 1")
+
+    # The corner coordinates of a refined patch on a periodic edge must not depend on how level 0
+    # is split into boxes. A ghost node on the edge that a neighbouring box holds as a valid node
+    # must keep that box's value, not take the periodic image of the far edge.
+    if (NCMPIDIFF_EXE AND NCMPIDUMP_EXE)
+        compose_test_input_from_file(IdealMiniGrid_periodic_seam ${IDEALMINIGRID_BASE})
+        link_remora_data(IdealMiniGrid IdealMiniGrid_periodic_seam runA runB)
+        add_test_nc_layout(IdealMiniGrid_periodic_seam IdealMiniGrid_periodic_seam "remora_exec"
+                           "idmini_seam_his_d02.nc" "" "amr.max_grid_size_y=8")
+    endif ()
 elseif (REMORA_ENABLE_PNETCDF)
     message(STATUS "REMORA_DATA_DIR does not hold IdealMiniGrid; skipping the IdealMiniGrid tests")
 endif ()
