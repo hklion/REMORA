@@ -513,6 +513,13 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | return_new                      |          |                                                         |
 |                                 |          | the first time, to 2e-3                                 |
 +---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_regrid\_      | 20 40 16 | in a uniform current, a level removed and made again    |
+| return                          |          |                                                         |
+|                                 |          |                                                         |
+|                                 |          | when its step count and its parent's are both even      |
+|                                 |          |                                                         |
+|                                 |          | leaves the vertical velocity zero, in lockstep          |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
 | grow_restart                    |          |                                                         |
 |                                 |          | continues the run bitwise                               |

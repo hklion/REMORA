@@ -1078,6 +1078,13 @@ add_test_r_selfcompare(Channel_Test_3L_regrid_return "remora_exec" "plt00008" ""
 compose_test_input(Channel_Test_3L_regrid_return_new Channel_Test_ML_seam Channel_Test_3L_regrid_return)
 add_test_r_selfcompare(Channel_Test_3L_regrid_return_new "remora_exec" "plt00008" ""
                        "remora.seam.start_time=1e6 remora.inner.start_time=1e6" 2e-3)
+# A level made again takes the earlier right-hand sides of its momentum equations from the
+# coarser level. In a uniform current they must give the coarse flow exactly, which they do only
+# if each comes from the coarse right-hand side of the same step: the vertical velocity is
+# 2e-7 m/s when every one is the coarse level's latest.
+compose_test_input(DoublyPeriodic_ML_regrid_return DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_ML_regrid_return "remora_exec" "plt00010" 1e-12
+    z_velocity 0 0)
 # A restart whose first regrid enlarges a subcycled level must continue the run bitwise. The
 # new cells are interpolated in time between level 0's last two steps, at times the checkpoint
 # does not store.

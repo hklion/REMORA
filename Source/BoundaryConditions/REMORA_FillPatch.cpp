@@ -1307,7 +1307,7 @@ REMORA::FillCoarsePatchMap (int lev, Real time, MultiFab* mf_to_fill, MultiFab* 
     MultiFab crse_scratch;
     const MultiFab& crse_src = coarse_for_interp(lev-1, *mf_crse, crse_scratch);
     amrex::InterpFromCoarseLevel(*mf_to_fill, mf_to_fill->nGrowVect(), IntVect(0,0,0),
-            crse_src, 0, icomp, ncomp, geom[lev-1], geom[lev],
+            crse_src, icomp, icomp, ncomp, geom[lev-1], geom[lev],
                                  refRatio(lev-1),
                                  mapper, domain_bcs_type, bccomp);
 
