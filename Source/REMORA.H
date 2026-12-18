@@ -1747,6 +1747,10 @@ public:
                        const amrex::Real dt_lev,
                        const amrex::MultiFab& mf_calc,
                        const bool enforce_periodicity = true);
+    /** \brief After a fill of a remade level, put back the values its old grids had */
+    void keep_old_values (int lev, amrex::MultiFab& dst, const amrex::MultiFab& old,
+                          bool ghosts) const;
+
     /** \brief Fill boundary data from netcdf file */
     void fill_from_bdyfiles (int lev,
                              amrex::MultiFab& mf_to_fill,

@@ -178,6 +178,31 @@ REMORA::MakeNewLevelFromCoarse (int lev, Real time, const BoxArray& ba,
 #endif
 
     FillCoarsePatch(lev, time, cons_new[lev], cons_new[lev-1],BCVars::Temp_bc_comp,BdyVars::t);
+    // A level a regrid removed and now makes again has taken steps before (istep > 0), so its
+    // next step reads the previous step's tracers, as RemakeLevel's new cells do. They come from
+    // the coarser level at the time of this level's previous step, one step of this level ago,
+    // and are interpolated in time when it subcycles. A coarser level made in the same regrid
+    // has already had its t_old set here. Ghost cells beyond a non-periodic domain edge keep
+    // the current tracers. A level made for the first time does not read the previous ones.
+    if (istep[lev] > 0) {
+        const Real w_old = one / Real(nsubsteps[lev]);
+        t_old[lev] = time - w_old * (t_new[lev-1] - t_old[lev-1]);
+        MultiFab::Copy(*cons_old[lev], *cons_new[lev], 0, 0, ncons, cons_old[lev]->nGrowVect());
+        MultiFab crse_prev;
+        MultiFab* crse = cons_old[lev-1];
+        if (nsubsteps[lev] > 1) {
+            crse_prev.define(crse->boxArray(), crse->DistributionMap(), ncons, crse->nGrowVect());
+            MultiFab::LinComb(crse_prev, w_old, *cons_old[lev-1], 0, one - w_old,
+                              *cons_new[lev-1], 0, 0, ncons, crse_prev.nGrowVect());
+            crse = &crse_prev;
+        }
+        MultiFab crse_scratch;
+        const MultiFab& src = coarse_for_interp(lev-1, *crse, crse_scratch);
+        amrex::InterpFromCoarseLevel(*cons_old[lev], cons_old[lev]->nGrowVect(), IntVect(0),
+            src, 0, 0, ncons, geom[lev-1], geom[lev], refRatio(lev-1),
+            &cell_cons_interp, domain_bcs_type, BCVars::cons_bc);
+    }
+
     FillCoarsePatch(lev, time, xvel_new[lev], xvel_new[lev-1], xvel_bc(), BdyVars::u);
     FillCoarsePatch(lev, time, yvel_new[lev], yvel_new[lev-1], yvel_bc(), BdyVars::v);
     FillCoarsePatch(lev, time, zvel_new[lev], zvel_new[lev-1], zvel_bc(), BdyVars::null);
@@ -323,6 +348,16 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
         }
     }
 
+    // init_stuff also replaces the barotropic flux this level stored at the end of its last
+    // step, Dubar_new and Dvbar_new, which a subcycled finer level interpolates in time (see
+    // store_2d_flux). Retain it too, unless it is not set yet (Dubar_fresh).
+    const bool has_stored_flux = do_substep && lev < finest_level && !Dubar_fresh[lev];
+    std::unique_ptr<MultiFab> old_Dubar, old_Dvbar;
+    if (has_stored_flux) {
+        old_Dubar = std::move(vec_Dubar_new[lev]);
+        old_Dvbar = std::move(vec_Dvbar_new[lev]);
+    }
+
     init_masks(lev, ba, dm);
 
     tmp_cons_new.setVal(zero);
@@ -390,6 +425,7 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     }
 
     FillPatch(lev, time, tmp_Zt_avg1_new, GetVecOfPtrs(vec_Zt_avg1), zeta_bc(), BdyVars::null,0,true,false);
+    keep_old_values(lev, tmp_Zt_avg1_new, *vec_Zt_avg1[lev], true);
     std::swap(tmp_Zt_avg1_new, *vec_Zt_avg1[lev]);
     bool apply_eminusp = false;
     set_zeta_to_Ztavg(lev,apply_eminusp);
@@ -417,7 +453,24 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     scale_rhs_by_area(lev, tmp_ru2d_new, 0, false);
     scale_rhs_by_area(lev, tmp_rv2d_new, 1, false);
 
+    // The fills above recompute faces on the domain edge and ghost cells, some of which the
+    // next step reads before it fills them again
+    keep_old_values(lev, tmp_cons_new, *cons_new[lev], true);
+    keep_old_values(lev, tmp_xvel_new, *xvel_new[lev], false);
+    keep_old_values(lev, tmp_yvel_new, *yvel_new[lev], false);
+    keep_old_values(lev, tmp_ubar_new, *vec_ubar[lev], true);
+    keep_old_values(lev, tmp_vbar_new, *vec_vbar[lev], true);
+    keep_old_values(lev, tmp_ru_new,   *vec_ru[lev],   false);
+    keep_old_values(lev, tmp_rv_new,   *vec_rv[lev],   false);
+    keep_old_values(lev, tmp_ru2d_new, *vec_ru2d[lev], false);
+    keep_old_values(lev, tmp_rv2d_new, *vec_rv2d[lev], false);
+
+    // Of the previous step's state the next step reads only the tracers, in valid cells. A finer
+    // level that gains cells in the same regrid also interpolates from their ghost cells beyond
+    // walls, so those are kept too.
     MultiFab::Copy(tmp_cons_old,tmp_cons_new,0,0,ncons,tmp_cons_new.nGrowVect());
+    FillPatchNoBC(lev, t_old[lev], tmp_cons_old, cons_old, BdyVars::t,0,true,false, cons_old, cons_new);
+    keep_old_values(lev, tmp_cons_old, *cons_old[lev], true);
     MultiFab::Copy(tmp_xvel_old,tmp_xvel_new,0,0,    1,tmp_xvel_new.nGrowVect());
     MultiFab::Copy(tmp_yvel_old,tmp_yvel_new,0,0,    1,tmp_yvel_new.nGrowVect());
     MultiFab::Copy(tmp_zvel_old,tmp_zvel_new,0,0,    1,tmp_zvel_new.nGrowVect());
@@ -437,8 +490,26 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     std::swap(tmp_ru2d_new,    *vec_ru2d[lev]);
     std::swap(tmp_rv2d_new,    *vec_rv2d[lev]);
 
+    if (has_stored_flux) {
+        Vector<MultiFab*> Dubar_src = GetVecOfPtrs(vec_Dubar_new);
+        Vector<MultiFab*> Dvbar_src = GetVecOfPtrs(vec_Dvbar_new);
+        Dubar_src[lev] = old_Dubar.get();
+        Dvbar_src[lev] = old_Dvbar.get();
+        FillPatch(lev, time, *vec_Dubar_new[lev], Dubar_src, foextrap_periodic_bc());
+        FillPatch(lev, time, *vec_Dvbar_new[lev], Dvbar_src, foextrap_periodic_bc());
+        Dubar_fresh[lev] = 0;
+
+        // The free-surface snapshot differs from Zt_avg1 where the finer level was averaged
+        // down after it was stored
+        if (lev < int(vec_zeta_crse_new.size()) && vec_zeta_crse_new[lev]) {
+            const std::unique_ptr<MultiFab> old_snapshot = std::move(vec_zeta_crse_new[lev]);
+            roll_2d_snapshot(vec_zeta_crse_old, vec_zeta_crse_new, lev,
+                             *vec_Zt_avg1[lev], *vec_zeta[lev]);
+            keep_old_values(lev, *vec_zeta_crse_new[lev], *old_snapshot, false);
+        }
+    }
+
     t_new[lev] = time;
-    t_old[lev] = time - bogus_large_value;
 
     stretch_transform(lev);
 
@@ -1059,6 +1130,14 @@ REMORA::ClearLevel (int lev)
     if (lev < int(cf_iface_flux.size())) { cf_iface_flux[lev] = CFInterfaceFlux{}; }
     if (lev < int(crse_interp_entries.size())) { crse_interp_entries[lev].clear(); }
     if (lev < int(crse_frozen.size())) { crse_frozen[lev] = 0; }
+    // The parent's free-surface snapshots and barotropic flux, which this level interpolates in
+    // time. The parent stops updating them while it has no finer level, so they must not pass
+    // for the previous step's when this level is made again.
+    if (lev > 0 && lev-1 < int(vec_zeta_crse_new.size())) {
+        vec_zeta_crse_old[lev-1].reset();
+        vec_zeta_crse_new[lev-1].reset();
+    }
+    if (lev > 0 && lev-1 < int(Dubar_fresh.size())) { Dubar_fresh[lev-1] = 1; }
     if (lev > 0 && lev-1 < int(FPr_ubar.size())) { FPr_ubar[lev-1].ClearKept(); }
     if (lev > 0 && lev-1 < int(FPr_vbar.size())) { FPr_vbar[lev-1].ClearKept(); }
 #ifdef REMORA_USE_PARTICLES

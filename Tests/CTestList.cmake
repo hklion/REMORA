@@ -212,14 +212,19 @@ endfunction(add_test_abort)
 
 # Run the same input twice under different runtime options and require the two plotfiles to
 # agree. For an invariant between two code paths -- neither run is a baseline, so this needs
-# no gold data and cannot go stale against one.
+# no gold data and cannot go stale against one. An optional last argument is the absolute
+# tolerance, for two runs that should only be close.
 function(add_test_r_selfcompare TEST_NAME TEST_EXE PLTFILE OPTIONS_A OPTIONS_B)
 
     setup_test()
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
-    set(FCOMPARE_TOLERANCE "-r 1e-11 --abs_tol 1.0e-11")
+    set(ABS_TOL 1.0e-11)
+    if(ARGC GREATER 5)
+        set(ABS_TOL ${ARGV5})
+    endif()
+    set(FCOMPARE_TOLERANCE "-r 1e-11 --abs_tol ${ABS_TOL}")
     set(FCOMPARE_FLAGS "-a ${FCOMPARE_TOLERANCE}")
     set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && ${FCOMPARE_EXE} ${FCOMPARE_FLAGS} runA/${PLTFILE} runB/${PLTFILE}")
 
@@ -1027,6 +1032,57 @@ add_test_r_selfcompare(Channel_Test_ML_seam_subcycle_plotint "remora_exec" "plt0
 # rebuild it and come out as the continuous one did.
 compose_test_input(Channel_Test_ML_seam_subcycle_restart Channel_Test_ML_seam)
 add_test_restart(Channel_Test_ML_seam_subcycle_restart "remora_exec" "plt00010" "chk00005")
+# Remaking a level on other boxes that cover the same cells must not change the answer: every
+# field that outlives a step goes to the new boxes as it was. Restarted from step 5 with smaller
+# boxes, the refined levels are remade at the first regrid, and the two restarted runs and the
+# continuous run, which keeps its boxes, must agree bitwise. In Channel_Test_ML_remake_gap the
+# patch stops one coarse cell short of its own periodic image, where a coarse-fine ghost cell
+# and the cell it wraps to differ. In Channel_Test_3L_remake_grow level 2 grows to a wall at
+# that regrid in all three runs, and in the restarted ones its new cells read the ghost cells
+# beyond the wall of level 1, which the same regrid remakes.
+foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
+             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow)
+    set(finest 1)
+    if(name MATCHES "3L")
+        set(finest 2)
+    endif()
+    compose_test_input(${name} Channel_Test_ML_seam)
+    add_test_restart_layout(${name} "remora_exec" "plt00010" "chk00005" "chk00010"
+                            "amr.max_grid_size=8" "amr.max_grid_size_x=16 amr.max_grid_size_y=8"
+                            0 "Remaking level ${finest}")
+endforeach()
+# A level-2 patch that grows partway through must stay close to a run that has the larger patch
+# from the start. The largest difference in salinity is 4.1e-5, and 3.3e-4 if the new cells take
+# their previous salinity from the current one instead of from level 1's previous step.
+compose_test_input(Channel_Test_3L_regrid_grow Channel_Test_ML_seam)
+add_test_r_selfcompare(Channel_Test_3L_regrid_grow "remora_exec" "plt00007"
+                       "" "remora.wider.start_time=0" 1.2e-4)
+# A patch that moves onto cells none of which it covered before starts from the coarser level
+# there, so under one-way coupling it must hardly matter where it was. One run moves it from
+# the box next to the new one, the other from a box far away. The outermost ghost cells of the
+# new patch reach the nearer box, which leaves 2.1e-10; ghost cells of the old patch that
+# overwrite the new cells give 8.2e-7, or 6.4e-9 if only those beyond the wall do.
+compose_test_input(Channel_Test_ML_regrid_move Channel_Test_ML_seam)
+add_test_r_selfcompare(Channel_Test_ML_regrid_move "remora_exec" "plt00008"
+                       "remora.far.start_time=1e6" "remora.near.start_time=1e6" 1e-9)
+# Levels that a regrid removes and a later one makes again on the same boxes start from the
+# coarser level, so under one-way coupling nothing may remain of when they were there before:
+# steps 1-2 in one run, steps 3-4 in the other.
+compose_test_input(Channel_Test_3L_regrid_return Channel_Test_ML_seam)
+add_test_r_selfcompare(Channel_Test_3L_regrid_return "remora_exec" "plt00008" ""
+                       "remora.seam.start_time=700 remora.seam.end_time=1500 remora.inner.start_time=700 remora.inner.end_time=1500")
+# Levels made again by a regrid have taken steps before, so their next step reads the previous
+# step's tracers. The same case against levels made there for the first time, which start with
+# a simpler step: they differ by up to 6.5e-4 in temperature, and by 0.44 in salinity if the
+# returning levels start from zero previous-step tracers.
+compose_test_input(Channel_Test_3L_regrid_return_new Channel_Test_ML_seam Channel_Test_3L_regrid_return)
+add_test_r_selfcompare(Channel_Test_3L_regrid_return_new "remora_exec" "plt00008" ""
+                       "remora.seam.start_time=1e6 remora.inner.start_time=1e6" 2e-3)
+# A restart whose first regrid enlarges a subcycled level must continue the run bitwise. The
+# new cells are interpolated in time between level 0's last two steps, at times the checkpoint
+# does not store.
+compose_test_input(Channel_Test_ML_regrid_grow_restart Channel_Test_ML_seam)
+add_test_restart_exact(Channel_Test_ML_regrid_grow_restart "remora_exec" "plt00008" "chk00006")
 
 # The floor. Both totals are exact on one level, so the AMR bounds are measured against
 # roundoff rather than against an unknown scheme error.
@@ -1395,15 +1451,15 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     # A refined patch restarted from its step-5 checkpoint with smaller boxes, 4 by 4 and 8 by 4
     # cells instead of the checkpoint's 8 by 8. The first regrid remakes the patch on the new
     # boxes, and the Flather fills from the boundary file there read the bathymetry and free
-    # surface on that level. The two restarted runs must agree. They cannot match the
-    # continuous run closely, because remaking a level resets its time history: the velocities
-    # on the patch differ by about 3 % of their maximum, so 6 % is allowed.
+    # surface on that level. The two restarted runs and the continuous run, which remakes
+    # nothing, must agree bitwise. The open boundary matters here: beyond it the level keeps
+    # values that its valid cells do not determine.
     compose_test_input_from_file(IdealMiniGrid_ML_restart_layout
                                  ${IDEALMINIGRID_EXEC_DIR}/inputs_chapman_flather)
     link_remora_data(IdealMiniGrid IdealMiniGrid_ML_restart_layout run0 runA runB)
     add_test_restart_layout(IdealMiniGrid_ML_restart_layout "remora_exec" "plt00010" "chk00005"
                             "chk00010" "amr.max_grid_size=4"
-                            "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0.06 "Remaking level 1")
+                            "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0 "Remaking level 1")
 elseif (REMORA_ENABLE_PNETCDF)
     message(STATUS "REMORA_DATA_DIR does not hold IdealMiniGrid; skipping the IdealMiniGrid tests")
 endif ()

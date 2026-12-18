@@ -481,6 +481,42 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | abort                           |          |                                                         |
 |                                 |          | ``amr.do_substep`` is rejected                          |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_remake\_        | 20 60 10 | remaking level 1 on smaller boxes that cover the same   |
+| lockstep                        |          |                                                         |
+|                                 |          | cells leaves the answer bitwise unchanged, in lockstep  |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the same with subcycling for levels 1 and 2, where      |
+| subcycle                        |          |                                                         |
+|                                 |          | level 2 interpolates level 1's history in time          |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_remake\_        | 20 60 10 | the same in lockstep with a patch that stops one coarse |
+| gap                             |          |                                                         |
+|                                 |          | cell short of its own periodic image                    |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with level 2 growing to a wall in the |
+| grow                            |          |                                                         |
+|                                 |          | regrid that remakes level 1                             |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | a level-2 patch that grows partway through stays close  |
+| grow                            |          |                                                         |
+|                                 |          | to a run with the larger patch from the start           |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_regrid\_        | 20 60 10 | a patch that moves onto new cells does not depend on    |
+| move                            |          |                                                         |
+|                                 |          | where it was, with one-way coupling                     |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | levels 1 and 2, removed and made again on the same      |
+| return                          |          |                                                         |
+|                                 |          | boxes, keep nothing from before, with one-way coupling  |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | levels made again stay close to levels made there for   |
+| return_new                      |          |                                                         |
+|                                 |          | the first time, to 2e-3                                 |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
+| grow_restart                    |          |                                                         |
+|                                 |          | continues the run bitwise                               |
++---------------------------------+----------+---------------------------------------------------------+
 
 ``Advection_ML_subcycle_identity`` is the load-bearing one: it separates a broken driver from the answer
 changes subcycling legitimately makes. ``remora.do_reflux`` is off in its subcycled run, because
@@ -488,6 +524,32 @@ refluxing is a correction the lockstep driver does not apply at all, and leaving
 feature rather than the drivers. ``Advection`` has a flat bottom, so the water depth matches across the
 interface and the mass-flux boundary condition reduces to the interpolation it replaces; the Dogbone
 lane, with varying bathymetry and ratio 3, is the one that exercises it.
+
+The four ``remake`` lanes run ``Channel_Test_ML_seam`` for 10 steps and restart it from step 5 twice with
+smaller boxes, so the first regrid, at step 6, remakes the refined levels. The final plotfile of the first
+restarted run must equal the continuous run's, which keeps its boxes, and the two restarted runs must
+agree in the final checkpoint too. The patch crosses the periodic boundary. They fail if a regrid drops or
+alters any of the fields the next step starts from: the tracers of the last two steps, the velocities,
+``ubar`` and ``vbar``, the right-hand sides, the averaged free surface with its ghost cells, and, for a
+level that is itself a parent, its stored barotropic flux and free surface. In ``gap`` the coarse-fine
+ghost cells at the two ends of the patch are periodic images of each other but hold different values, so
+it fails if a regrid keeps old ghost cells through the periodic edge, which makes the answer depend on the
+box layout. In ``grow`` level 2 gains cells at the wall in all three runs, interpolated from level 1's
+previous-step tracers beyond the wall, so it fails if remaking level 1 drops those ghost cells. These
+lanes do not cover a patch that spans the whole periodic width, whose answer still depends on the box
+layout by about 1e-8 m/s.
+
+The five ``regrid`` lanes cover what those cannot: cells a level gains, and levels that are removed and
+made again. ``grow`` compares salinity only, to 1.2e-4, because the new cells' previous-step salinity is
+what it checks. ``move`` compares salinity to 1e-9. One of its runs starts with the patch next to the new one
+and the other with the patch far away, so it fails if ghost cells of the old patch overwrite the fill of the
+new cells. In ``return`` the two runs have levels 1 and 2 at different times before the regrid that makes them
+again, so it fails if the parent's stored flux or free surface from that time is used. Its levels are present
+earlier in both runs because a level counts its own steps, and its first step uses a different time scheme.
+``return_new`` runs the same case against one in which levels 1 and 2 are made at that regrid for the first
+time. A level made again keeps counting its steps, so its first step reads the previous step's tracers,
+interpolated from the coarser level in time, and the first-time level's does not; the two differ by up to
+6.5e-4 in temperature, and by 0.44 in salinity if the returning levels start from zero previous-step tracers.
 
 The three ``cf_metrics`` lanes check an identity the conservative coarse-fine flux depends on: unless the
 fine edges sum to the coarse edge, the mass flux imposed at the interface cannot be conservative. The
@@ -852,7 +914,7 @@ directory, and runs 100 steps, as in the nightly suite, unless the table says ot
 |                                 |          | step 5 twice with smaller boxes and remade on them at   |
 |                                 |          | the first regrid; 10 steps; the two restarted runs must |
 |                                 |          | agree bitwise in the plotfile and checkpoint, and match |
-|                                 |          | the continuous run's plotfile to 6 % of each maximum    |
+|                                 |          | the continuous run's plotfile bitwise                   |
 +---------------------------------+----------+---------------------------------------------------------+
 
 The IdealRivGrid tests read rivers, along with the grid, initial state and boundary data, from

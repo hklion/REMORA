@@ -229,7 +229,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_r_selfcompare``
     Run one input twice under two sets of command-line options and require the plotfiles to agree to
     1e-11. For an invariant between two code paths, such as a driver that must reproduce another at a
-    degenerate setting, or output frequency not changing the answer. Needs no gold file.
+    degenerate setting, or output frequency not changing the answer. An optional last argument gives
+    another absolute tolerance, for two runs that should only be close. Needs no gold file.
 
 ``add_test_r_selfdiffer``
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
@@ -249,8 +250,7 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     same cells. The first restarted run must also match the continuous run's plotfile to a given
     tolerance, relative to each variable's largest magnitude on each level, to catch an error that is the
     same on both layouts. Both restarted runs' logs must contain a given substring, to show the options
-    took effect. For a restart that remakes a level on new boxes, which resets its time history and so
-    matches the continuous run only loosely.
+    took effect. For a restart that remakes a level on new boxes.
 
 ``add_test_0``
     Require the final plotfile to equal ``plt00000`` to 1e-14. For a case whose exact solution is rest.
