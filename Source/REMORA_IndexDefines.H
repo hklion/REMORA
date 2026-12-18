@@ -125,7 +125,8 @@ namespace BdyVars {
  *
  * Order mirrors AtmosToOceanIndex (state lanes 0-8) from
  * ERFRemoraCouplingContract.H; Pair uses REMORA's internal naming
- * convention rather than the contract's Patm.
+ * convention rather than the contract's Patm. A negative Qair marks a cell the
+ * atmosphere has no value for, which takes remora.air_humidity instead.
  */
 namespace AtmosState {
     enum {

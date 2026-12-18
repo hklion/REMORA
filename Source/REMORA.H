@@ -282,6 +282,9 @@ public:
      *                    Missing lanes (null pointer or index out of range) are skipped;
      *                    driver_atmos_state_from_driver tracks populated lanes for the
      *                    bulk-flux parameterization fallback logic.
+     *                    A negative Qair means the atmosphere has no value for that cell;
+     *                    the cell takes remora.air_humidity (solverChoice.Hair). The
+     *                    negative values are replaced in states itself.
      * @param[in] time    Current ocean model time (unused; retained for driver
      *                    interface conformance).
      */
@@ -312,7 +315,8 @@ public:
      * interpolated from the level below. Levels past the end of states are filled from the
      * level below. coverage[0] is not read. A lane given on level 0 must be given on every
      * level in states. After a regrid every finer level takes level 0's values until the
-     * next exchange.
+     * next exchange. A negative Qair is replaced on every level, as in
+     * ApplyAtmosphericStates, before any interpolation.
      */
     void ApplyAtmosphericStatesOnLevels (const amrex::Vector<amrex::Vector<amrex::MultiFab*>>& states,
                                          const amrex::Vector<const amrex::MultiFab*>& coverage,
