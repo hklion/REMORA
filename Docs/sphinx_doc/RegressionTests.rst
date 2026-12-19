@@ -19,7 +19,9 @@ CTest labels these tests ``regression``. In a build without PnetCDF, they
 The GLS correction checks additionally test upstream fluxes, thickness-weighted
 advection floors, implicit-solve floors, and the stability limiter against independent
 reference calculations. A Seamount case checks tile independence, and moving-patch
-cases check adaptive restart in lockstep and subcycling; see :ref:`gls-closure-tests`.
+cases check adaptive restart in lockstep and subcycling. ``GLS_regrid_floors``
+checks the turbulence floors in valid and ghost cells after ratio-five remapping.
+See :ref:`gls-closure-tests`.
 
 PnetCDF builds add cases that read the refinement grid from NetCDF (see
 :ref:`sec:ci-tagging-tests`), a boundary-nudging check, and checks of NetCDF history output
@@ -479,6 +481,42 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | abort                           |          |                                                         |
 |                                 |          | ``amr.do_substep`` is rejected                          |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_remake\_        | 20 60 10 | remaking level 1 on smaller boxes that cover the same   |
+| lockstep                        |          |                                                         |
+|                                 |          | cells leaves the answer bitwise unchanged, in lockstep  |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the same with subcycling for levels 1 and 2, where      |
+| subcycle                        |          |                                                         |
+|                                 |          | level 2 interpolates level 1's history in time          |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_remake\_        | 20 60 10 | the same in lockstep with a patch that stops one coarse |
+| gap                             |          |                                                         |
+|                                 |          | cell short of its own periodic image                    |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with level 2 growing to a wall in the |
+| grow                            |          |                                                         |
+|                                 |          | regrid that remakes level 1                             |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | a level-2 patch that grows partway through stays close  |
+| grow                            |          |                                                         |
+|                                 |          | to a run with the larger patch from the start           |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_regrid\_        | 20 60 10 | a patch that moves onto new cells does not depend on    |
+| move                            |          |                                                         |
+|                                 |          | where it was, with one-way coupling                     |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | levels 1 and 2, removed and made again on the same      |
+| return                          |          |                                                         |
+|                                 |          | boxes, keep nothing from before, with one-way coupling  |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_regrid\_        | 20 60 10 | levels made again stay close to levels made there for   |
+| return_new                      |          |                                                         |
+|                                 |          | the first time, to 2e-3                                 |
++---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
+| grow_restart                    |          |                                                         |
+|                                 |          | continues the run bitwise                               |
++---------------------------------+----------+---------------------------------------------------------+
 
 ``Advection_ML_subcycle_identity`` is the load-bearing one: it separates a broken driver from the answer
 changes subcycling legitimately makes. ``remora.do_reflux`` is off in its subcycled run, because
@@ -486,6 +524,32 @@ refluxing is a correction the lockstep driver does not apply at all, and leaving
 feature rather than the drivers. ``Advection`` has a flat bottom, so the water depth matches across the
 interface and the mass-flux boundary condition reduces to the interpolation it replaces; the Dogbone
 lane, with varying bathymetry and ratio 3, is the one that exercises it.
+
+The four ``remake`` lanes run ``Channel_Test_ML_seam`` for 10 steps and restart it from step 5 twice with
+smaller boxes, so the first regrid, at step 6, remakes the refined levels. The final plotfile of the first
+restarted run must equal the continuous run's, which keeps its boxes, and the two restarted runs must
+agree in the final checkpoint too. The patch crosses the periodic boundary. They fail if a regrid drops or
+alters any of the fields the next step starts from: the tracers of the last two steps, the velocities,
+``ubar`` and ``vbar``, the right-hand sides, the averaged free surface with its ghost cells, and, for a
+level that is itself a parent, its stored barotropic flux and free surface. In ``gap`` the coarse-fine
+ghost cells at the two ends of the patch are periodic images of each other but hold different values, so
+it fails if a regrid keeps old ghost cells through the periodic edge, which makes the answer depend on the
+box layout. In ``grow`` level 2 gains cells at the wall in all three runs, interpolated from level 1's
+previous-step tracers beyond the wall, so it fails if remaking level 1 drops those ghost cells. These
+lanes do not cover a patch that spans the whole periodic width, whose answer still depends on the box
+layout by about 1e-8 m/s.
+
+The five ``regrid`` lanes cover what those cannot: cells a level gains, and levels that are removed and
+made again. ``grow`` compares salinity only, to 1.2e-4, because the new cells' previous-step salinity is
+what it checks. ``move`` compares salinity to 1e-9. One of its runs starts with the patch next to the new one
+and the other with the patch far away, so it fails if ghost cells of the old patch overwrite the fill of the
+new cells. In ``return`` the two runs have levels 1 and 2 at different times before the regrid that makes them
+again, so it fails if the parent's stored flux or free surface from that time is used. Its levels are present
+earlier in both runs because a level counts its own steps, and its first step uses a different time scheme.
+``return_new`` runs the same case against one in which levels 1 and 2 are made at that regrid for the first
+time. A level made again keeps counting its steps, so its first step reads the previous step's tracers,
+interpolated from the coarser level in time, and the first-time level's does not; the two differ by up to
+6.5e-4 in temperature, and by 0.44 in salinity if the returning levels start from zero previous-step tracers.
 
 The three ``cf_metrics`` lanes check an identity the conservative coarse-fine flux depends on: unless the
 fine edges sum to the coarse edge, the mass flux imposed at the interface cannot be conservative. The
@@ -538,6 +602,12 @@ control, above it. The bounds come from measurement.
 | Advection_conservation_baseline       | tracer,    | on one level, both drift below 1e-12           |
 |                                       |            |                                                |
 |                                       | volume     |                                                |
++---------------------------------------+------------+------------------------------------------------+
+| DogboneAnalytic_energy                | kinetic +  | on one level without drag or mixing, the sum   |
+|                                       |            |                                                |
+|                                       | potential  | drifts below 1e-4 while potential energy alone |
+|                                       |            |                                                |
+|                                       | energy     | drifts above 5e-3                              |
 +---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation       | volume     | the default subcycling path drifts below 1e-7  |
 +---------------------------------------+------------+------------------------------------------------+
@@ -680,6 +750,14 @@ ring is read.
 | DogboneAnalytic_maskring\_      | 42 15 16 | a run restarted from its step-5 checkpoint finishes     |
 | restart                         |          |                                                         |
 |                                 |          | where the continuous run does                           |
++---------------------------------+----------+---------------------------------------------------------+
+| DogboneAnalytic_check_int_time  | 42 15 16 | with 0.3 s steps and ``remora.check_int_time = 1.5``,   |
+|                                 |          |                                                         |
+|                                 |          | checkpoints are 5 steps apart, and a run restarted from |
+|                                 |          |                                                         |
+|                                 |          | the one at step 10 finishes where the continuous run    |
+|                                 |          |                                                         |
+|                                 |          | does                                                    |
 +---------------------------------+----------+---------------------------------------------------------+
 | DogboneAnalytic_MLmaskring      | 42 15 16 | a refined patch against the walls, with its mask        |
 |                                 |          |                                                         |
@@ -846,7 +924,9 @@ directory, and runs 100 steps, as in the nightly suite, unless the table says ot
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGrid_frc_latlon        | 10 16 20 | wind and air temperature on a lat-lon grid, interpolated|
 |                                 |          | to a rotated grid and turned to its directions, agree   |
-|                                 |          | with the same forcing on the model grid; 10 steps       |
+|                                 |          | with the same forcing on the model grid; the lat-lon    |
+|                                 |          | records are in two files with a NaN ``_FillValue``;     |
+|                                 |          | 10 steps                                                |
 |                                 |          | (``inputs_frc_latlon``, files in ``Tests/test_files``)  |
 +---------------------------------+----------+---------------------------------------------------------+
 | IdealMiniGridClim               | 10 16 20 | climatology nudging, with the climatology and nudging   |
@@ -869,7 +949,7 @@ directory, and runs 100 steps, as in the nightly suite, unless the table says ot
 |                                 |          | step 5 twice with smaller boxes and remade on them at   |
 |                                 |          | the first regrid; 10 steps; the two restarted runs must |
 |                                 |          | agree bitwise in the plotfile and checkpoint, and match |
-|                                 |          | the continuous run's plotfile to 6 % of each maximum    |
+|                                 |          | the continuous run's plotfile bitwise                   |
 +---------------------------------+----------+---------------------------------------------------------+
 
 The IdealRivGrid tests read rivers, along with the grid, initial state and boundary data, from
@@ -944,9 +1024,9 @@ PnetCDF's ``ncmpidiff`` (see :ref:`Testing`). They run in every PnetCDF build wh
 |                                    |          | the history file at the right record and ends with   |
 |                                    |          | the continuous run's file                            |
 +------------------------------------+----------+------------------------------------------------------+
-| DogboneAnalytic_nc_plot_int_time   | 42 15 16 | over 15 steps, output every 30 s of model time       |
+| DogboneAnalytic_nc_plot_int_time   | 42 15 16 | over 15 steps, output every 1.5 s of model time      |
 |                                    |          | (``remora.plot_int_time``) writes the same file as   |
-|                                    |          | output every 5 steps of 6 s                          |
+|                                    |          | output every 5 steps of 0.3 s                        |
 +------------------------------------+----------+------------------------------------------------------+
 | DogboneAnalytic_nc_chunks          | 42 15 16 | with ``remora.chunk_history_file`` and two records   |
 |                                    |          | to a file, 15 steps write the records at 0 and 30 s  |
@@ -1112,6 +1192,12 @@ replaces the interior coefficients wherever the shear mixes.
 |                                 |          |                                                         |
 |                                 |          | tiles give the same answer as one tile per box, bitwise |
 +---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_KPP\_            | 8 8 40   | under cooling and evaporation, salinity stays at or     |
+| nonlocal_salt                   |          |                                                         |
+|                                 |          | above its initial 35: the nonlocal transport carries    |
+|                                 |          |                                                         |
+|                                 |          | the added salt down, opposite to ROMS                   |
++---------------------------------+----------+---------------------------------------------------------+
 | DoublyPeriodic_KPP_ML_regrid    | 20 40 40 | with every column the same and at rest under surface    |
 |                                 |          |                                                         |
 |                                 |          | cooling, velocities stay zero when a refined level      |
@@ -1183,6 +1269,39 @@ Plotfile variable tests
 +---------------------------------+----------+---------------------------------------------------------+
 
 The half values are in the top and bottom cells, whose surface and bottom w-levels start at zero.
+
+.. _sec:ci-vert-adv-implicit-tests:
+
+Implicit vertical advection tests
+---------------------------------
+
+These cover **remora.vert_adv_implicit**. Courant limits of 0.02 (**remora.vert_adv_cu_max** and
+**remora.vert_adv_cu_max_uv**) force the split on: its implicit part takes most of W wherever W is not
+zero.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | the salinity, uniform at 35 with no source, stays 35    |
+| implicit                        |          |                                                         |
+|                                 |          | to 1e-9 after 100 steps                                 |
++---------------------------------+----------+---------------------------------------------------------+
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | the option changes the answer after 100 steps           |
+| implicit_engaged                |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+| Advection_3L_conservation\_     | 80 80 16 | with three levels and refluxing, the drift of the       |
+| vert_adv_implicit               |          |                                                         |
+|                                 |          | tracer total over 20 steps stays below 1e-10            |
++---------------------------------+----------+---------------------------------------------------------+
+| Advection_3L_conservation\_     | 80 80 16 | the option changes the answer after 20 steps            |
+| vert_adv_implicit_engaged       |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+
+Uniform salinity and a conserved tracer total also hold when the split never engages, so each of the
+first and third tests has an ``_engaged`` partner that fails if the option leaves the answer unchanged.
+Upwelling runs 100 steps because before that W is too weak for the split to change the answer by more
+than 1e-11. The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls
+solves: the salinity does not depend on them, and the ``_engaged`` test only needs the answer to change.
 
 Nightly Regression Tests on CPU
 -------------------------------

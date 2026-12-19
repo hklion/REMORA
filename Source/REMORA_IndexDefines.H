@@ -125,14 +125,15 @@ namespace BdyVars {
  *
  * Order mirrors AtmosToOceanIndex (state lanes 0-8) from
  * ERFRemoraCouplingContract.H; Pair uses REMORA's internal naming
- * convention rather than the contract's Patm.
+ * convention rather than the contract's Patm. A negative Qair marks a cell the
+ * atmosphere has no value for, which takes remora.air_humidity instead.
  */
 namespace AtmosState {
     enum {
         Uwind = 0, ///< 10-m zonal wind [m/s]
         Vwind,     ///< 10-m meridional wind [m/s]
         Pair,      ///< atmospheric pressure [Pa from driver, mb in REMORA]
-        Qair,      ///< specific humidity [kg/kg]
+        Qair,      ///< relative humidity [0-1]
         Tair,      ///< air temperature [K from driver, degC in REMORA]
         Cloud,     ///< cloud fraction [0-1]
         Rain,      ///< precipitation rate [kg/m^2/s]
@@ -185,7 +186,7 @@ namespace BulkFlux {
         Uwind = 0,  ///< 10-m zonal wind [m/s]
         Vwind,     ///< 10-m meridional wind [m/s]
         Pair,      ///< atmospheric pressure [mb]
-        Qair,      ///< specific humidity or relative humidity [kg/kg or fraction]
+        Qair,      ///< relative humidity [0-1], or specific humidity [g/kg] if >= 2
         Tair,      ///< air temperature [degC]
         Cloud,     ///< cloud fraction [0-1]
         Rain,      ///< precipitation rate [kg/m^2/s]

@@ -121,6 +121,10 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   The per-step ghost fill, given distinct constants in the two coarse history slots, must
   put the value at the fine time (interpolated in time when subcycling, the latest in
   lockstep) into the coarse-fine ghost cells of both fine history slots.
+- ``GLS_regrid_floors`` remaps across a sharp horizontal turbulence gradient at a
+  refinement ratio of five. On both a remade and a newly created level, valid
+  and ghost cells in both history slots must meet the TKE and GLS floors before
+  the next timestep.
 - ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.
@@ -155,6 +159,18 @@ Run long enough for interior TKE to exceed its floor; otherwise an apparently
 close TKE comparison can miss differences in the evolving turbulence. Agreement
 of the isolated closure equations does not establish agreement of the complete
 models.
+
+Implicit vertical advection checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R vert_adv_implicit --output-on-failure`` for the four checks of
+**remora.vert_adv_implicit**, with the split forced on by Courant limits of 0.02 (see
+:ref:`sec:ci-vert-adv-implicit-tests`). ``Upwelling_GLS_vert_adv_implicit`` checks that uniform
+salinity stays uniform, and ``Advection_3L_conservation_vert_adv_implicit`` that a three-level run
+with refluxing conserves its tracer. ``Upwelling_GLS_vert_adv_implicit_engaged`` and
+``Advection_3L_conservation_vert_adv_implicit_engaged`` fail if the option leaves the answer
+unchanged, so the first two cannot pass because the split never engaged. None of the four checks
+the implicit terms in the tke and gls solves.
 
 Adding Tests
 ~~~~~~~~~~~~
@@ -225,7 +241,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_r_selfcompare``
     Run one input twice under two sets of command-line options and require the plotfiles to agree to
     1e-11. For an invariant between two code paths, such as a driver that must reproduce another at a
-    degenerate setting, or output frequency not changing the answer. Needs no gold file.
+    degenerate setting, or output frequency not changing the answer. An optional last argument gives
+    another absolute tolerance, for two runs that should only be close. Needs no gold file.
 
 ``add_test_r_selfdiffer``
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
@@ -245,8 +262,7 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     same cells. The first restarted run must also match the continuous run's plotfile to a given
     tolerance, relative to each variable's largest magnitude on each level, to catch an error that is the
     same on both layouts. Both restarted runs' logs must contain a given substring, to show the options
-    took effect. For a restart that remakes a level on new boxes, which resets its time history and so
-    matches the continuous run only loosely.
+    took effect. For a restart that remakes a level on new boxes.
 
 ``add_test_0``
     Require the final plotfile to equal ``plt00000`` to 1e-14. For a case whose exact solution is rest.
@@ -254,7 +270,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_conservation``
     Assert how far an integrated quantity drifts over a run, from the integrated-quantity log. The second
     argument names the input file, so several tests can share one case under different options, and the
-    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. An
+    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. A column
+    can be a sum of columns, such as ``kineng+poteng``. An
     ``above`` bound is a control: it asserts the case drifts without the correction under test, so its
     ``below`` partner cannot pass because the case has stopped exercising anything.
 

@@ -1154,13 +1154,35 @@ Examples of Usage
 
 -  | **remora.sum_interval** = 2
    | if **remora.sum_interval** :math:`> 0` then the code computes and
-     prints certain integral quantities, such as total mass, momentum
-     and energy in the domain every **remora.sum_interval** level-0 steps.
+     prints the domain totals of the passive and biology tracers, kinetic
+     energy, potential energy and volume, and the maximum velocity, every
+     **remora.sum_interval** level-0 steps.
      In this example the code will print these quantities every two
      coarse time steps. The print statements have the form
-   | ``TIME= 1.91717746 MASS= 1.792410279e+34``
+   | ``KIN. ENG. =        213791``
    | for example. If this line is commented out or if **remora.v** :math:`<= 0`
      then it will not compute and print these quantities.
+
+Both energies are divided by :math:`\rho_0`, so their units are m\ :sup:`5` s\ :sup:`-2` and they can be
+added. Potential energy is
+
+.. math::
+   \frac{g}{\rho_0} \int \left( \int_{-h}^{\zeta} (\rho - 1000)\, z\, dz + 500\, \zeta^2 \right) dA ,
+
+which is :math:`\frac{g}{\rho_0}\int\rho z\,dV` without the constant :math:`-500\, h^2` part, so it can be
+negative and only its changes have meaning. It is often much larger than its changes: raise
+**remora.sum_precision** (default 6 digits) to resolve them. With the nonlinear equation of state
+:math:`\rho` depends on depth, so the sum of the two energies is not an exact invariant even of the
+continuous equations.
+
+With mesh refinement, both energies also depend on the resolution. Each cell holds one free-surface
+height, so a sloping surface has more :math:`\zeta^2`, and more potential energy, on finer cells. The
+total therefore changes when a refined patch is created or moves, or when a wave enters or leaves one,
+even if no energy is gained or lost. To check energy conservation, use a single level or refine the
+whole domain.
+
+The same totals go to **remora.data_log**, if set, with potential energy in the last
+column, ``poteng``.
 
 Included terms
 ==============
@@ -1948,6 +1970,10 @@ selectors accept ``constant``, ``analytic``, or ``netcdf``. ``lwrad_type`` and
 ``eminusp_type`` also accept ``computed``, which uses REMORA's internal longwave
 or evaporation-minus-rain diagnostic path.
 
+When the driver supplies the air humidity, it sends a negative value for a cell the
+atmosphere has no value for, such as a cell outside the atmosphere's grid or a land
+cell. That cell takes **remora.air_humidity** instead.
+
 The source selector parameters are:
 
 +---------------------------+-----------------------------------------------+-----------------------------+-------------+
@@ -1992,7 +2018,7 @@ Constant-valued bulk inputs are set with:
 +--------------------------------------+----------------------------------------+-------------------+----------------+
 | **remora.air_temperature**           | Constant air temperature [C]           | Real number       | 23.567         |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
-| **remora.air_humidity**              | Constant humidity [fraction or kg/kg]  | Real number       | 0.776          |
+| **remora.air_humidity**              | Constant humidity [fraction or g/kg]   | Real number       | 0.776          |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
 | **remora.air_pressure**              | Constant air pressure [hPa]            | Real number       | 1013.48        |
 +--------------------------------------+----------------------------------------+-------------------+----------------+
@@ -2177,9 +2203,15 @@ still accepted for compatibility; setting one to true maps the corresponding
 is also accepted as an alias for ``longwave_is_net``; when true and no
 ``lwrad_type`` is provided, it selects ``netcdf`` to preserve existing inputs.
 
-The **qair_is_percent** flag should be set to true if the relative humidity
-in the NetCDF file is stored as a percentage (0-100) rather than as a
-fraction (0-1).
+Air humidity below 2 is read as a relative humidity fraction, and 2 or more as
+specific humidity in g/kg, as in ROMS. Specific humidity in kg/kg would be read
+as a very low relative humidity. Give specific humidity only when the longwave
+radiation is read or coupled: with ``remora.lwrad_type = computed``, the
+longwave formula reads the value as a fraction whatever its size. The
+**qair_is_percent** flag should be set to
+true if the relative humidity in the NetCDF file is stored as a percentage
+(0-100) rather than as a fraction (0-1). A coupling driver supplies relative
+humidity as a fraction.
 
 Numerical Algorithms
 ====================
@@ -2206,6 +2238,42 @@ List of Parameters
 |                                               |                             |                   |             |
 |                                               | of momenta                  |                   |             |
 +-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_implicit**                  | Advect the part of the      | true / false      | false       |
+|                                               |                             |                   |             |
+|                                               | vertical volume flux that   |                   |             |
+|                                               |                             |                   |             |
+|                                               | would exceed the Courant    |                   |             |
+|                                               |                             |                   |             |
+|                                               | limit implicitly            |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_cu_max**                    | Courant limit for the       | Positive number   | 1.0         |
+|                                               |                             |                   |             |
+|                                               | explicit part: tracers      |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+| **remora.vert_adv_cu_max_uv**                 | Courant limit for the       | Positive number   | 0.5         |
+|                                               |                             |                   |             |
+|                                               | explicit part: u and v      |                   |             |
++-----------------------------------------------+-----------------------------+-------------------+-------------+
+
+With **remora.vert_adv_implicit**, REMORA splits the vertical volume flux in each column into an
+explicit part, advected with the usual scheme, and an implicit remainder, advected with first-order
+upwind differences and backward Euler (one tridiagonal solve per column). This is the adaptive
+implicit vertical advection of ucla-roms (Shchepetkin 2015, *Ocean Modelling* 91).
+
+- Where the explicit Courant number at a w-level stays below 0.6 of the limit, all of the flux is
+  explicit. The Courant number counts the vertical flux and the larger horizontal outflow of the two
+  cells the level separates. So where Courant numbers are low, results change only at round-off.
+- Above that, the explicit part levels off smoothly and never takes the Courant number past the
+  limit.
+- The thickness the implicit solve uses is the one the explicit update divided by, so a uniform
+  tracer stays uniform.
+- Momentum takes a lower limit by default because it is stepped with AB3.
+- GLS advects tke and gls with the implicit part too, with first-order upwind differences in its
+  implicit vertical solve.
+
+This lets thin layers, such as those near the surface in shallow water on a strongly stretched
+grid, take a step that explicit vertical advection could not. Where the implicit part acts, it is
+more diffusive than explicit advection at a shorter step.
 
 Vertical Stretch parameters
 ===========================

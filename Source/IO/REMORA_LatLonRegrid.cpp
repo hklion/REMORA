@@ -601,9 +601,14 @@ LatLonRegrid::same_source_grid (const std::string& file_name, const std::string&
         }
         return true;
     };
+    // A marker may be NaN, which does not compare equal to itself
+    auto same_marker = [] (double a, double b) {
+        return a == b || (std::isnan(a) && std::isnan(b));
+    };
     return same(g.lon, lon_file) && same(g.lat, lat_file) &&
            g.has_fill == static_cast<int>(has_fill) && g.has_missing == static_cast<int>(has_missing) &&
-           (!has_fill || g.fill_value == fill_value) && (!has_missing || g.missing_value == missing_value) &&
+           (!has_fill || same_marker(g.fill_value, fill_value)) &&
+           (!has_missing || same_marker(g.missing_value, missing_value)) &&
            g.scale_factor == scale_factor && g.add_offset == add_offset;
 }
 
