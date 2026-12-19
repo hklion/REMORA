@@ -2,7 +2,7 @@
 # lon_psi rise from the west edge to the east one, so the two edge nodes differ by a domain
 # width. With amr.max_grid_size_y = 8, level 0 has two boxes whose shared face meets the
 # periodic edge inside the patch, and the patch's corner coordinates are interpolated from the
-# level-0 ghost cells there. They must be the same as with level 0 in one box.
+# level-0 ghost cells there. They must be the same as with level 0 split along x only.
 remora.is_periodic = 1 0 0
 remora.bc.xlo.type = "periodic"
 remora.bc.xhi.type = "periodic"

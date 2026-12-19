@@ -1463,12 +1463,15 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
 
     # The corner coordinates of a refined patch on a periodic edge must not depend on how level 0
     # is split into boxes. A ghost node on the edge that a neighbouring box holds as a valid node
-    # must keep that box's value, not take the periodic image of the far edge.
+    # must keep that box's value, not take the periodic image of the far edge. The first run
+    # splits level 0 along x only, so no box face meets the periodic edge; on two ranks the
+    # default layout would split it along y, as the second run does.
     if (NCMPIDIFF_EXE AND NCMPIDUMP_EXE)
         compose_test_input_from_file(IdealMiniGrid_periodic_seam ${IDEALMINIGRID_BASE})
         link_remora_data(IdealMiniGrid IdealMiniGrid_periodic_seam runA runB)
         add_test_nc_layout(IdealMiniGrid_periodic_seam IdealMiniGrid_periodic_seam "remora_exec"
-                           "idmini_seam_his_d02.nc" "" "amr.max_grid_size_y=8")
+                           "idmini_seam_his_d02.nc" "amr.max_grid_size_x=6"
+                           "amr.max_grid_size_y=8")
     endif ()
 elseif (REMORA_ENABLE_PNETCDF)
     message(STATUS "REMORA_DATA_DIR does not hold IdealMiniGrid; skipping the IdealMiniGrid tests")
