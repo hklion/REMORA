@@ -513,7 +513,11 @@ REMORA::reflux_to (int lev)
             // land or dry: leave it rather than divide by zero.
             if (mskr(i,j,0) == zero || dsum == zero || D <= zero) { return; }
 
-            const Real dcol = dsum / D;
+            // D is positive here. An optimized CPU build may evaluate this on columns that
+            // return above too; flooring |D| keeps the division valid there without making a
+            // tiny divisor of a negative D.
+            const Real dcol = dsum / amrex::max(amrex::Math::abs(D),
+                                                std::numeric_limits<Real>::min());
             for (int k = 0; k <= N; ++k) {
                 c(i,j,k,n) += dcol;
 
