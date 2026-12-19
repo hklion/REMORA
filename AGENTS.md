@@ -186,8 +186,8 @@ GPU and build-configuration traps that CPU builds miss:
   NaNs that Release misses (reproduce one in Release with
   `amrex.init_snan=1 amrex.fpe_trap_invalid=1`), and its CUDA/HIP/SYCL jobs are the first
   run of device code on GPU.
-- Only the PnetCDF CI job has NetCDF; it runs the IdealMiniGrid tests on files from
-  REMORA-data, and other NetCDF cases run only in the nightly suite. Prefer tests that need no
+- Only the PnetCDF CI job has NetCDF. It runs the NetCDF history output tests and the tests on
+  files from REMORA-data, which need `-DREMORA_DATA_DIR=<path>` locally. Prefer tests that need no
   NetCDF. Also build the no-PnetCDF configuration when the work was done in a PnetCDF build.
 - Before reporting a failure or bug, reproduce it on unchanged `development`. CI passes there.
 - For a refactor, show the output is unchanged: build a reference binary from the base commit

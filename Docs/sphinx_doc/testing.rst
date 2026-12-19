@@ -38,12 +38,12 @@ While performing a ``cmake -LAH ..`` command will give descriptions of every opt
 
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
-**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid and IdealRivGrid tests, which read the NetCDF files in its ``IdealMiniGrid`` and ``IdealRivGrid`` directories (see :ref:`sec:ci-netcdf-data-tests`). Only those directories are needed:
+**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid, IdealRivGrid, BioToy and Dogbone tests, which read the NetCDF files in its ``IdealMiniGrid``, ``IdealRivGrid``, ``BioToy`` and ``Dogbone`` directories (see :ref:`sec:ci-netcdf-data-tests`). Only those directories are needed:
 
 ::
 
   git clone --depth 1 --filter=blob:none --sparse https://github.com/remora-ocean/REMORA-data.git
-  git -C REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid
+  git -C REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy Dogbone
 
 
 Building the Tests
@@ -123,6 +123,10 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   The per-step ghost fill, given distinct constants in the two coarse history slots, must
   put the value at the fine time (interpolated in time when subcycling, the latest in
   lockstep) into the coarse-fine ghost cells of both fine history slots.
+- ``GLS_regrid_floors`` remaps across a sharp horizontal turbulence gradient at a
+  refinement ratio of five. On both a remade and a newly created level, valid
+  and ghost cells in both history slots must meet the TKE and GLS floors before
+  the next timestep.
 - ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.
@@ -157,6 +161,17 @@ Run long enough for interior TKE to exceed its floor; otherwise an apparently
 close TKE comparison can miss differences in the evolving turbulence. Agreement
 of the isolated closure equations does not establish agreement of the complete
 models.
+
+Implicit vertical advection checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R vert_adv_implicit --output-on-failure`` for the two checks of
+**remora.vert_adv_implicit**, with the split forced on by low Courant limits (see
+:ref:`sec:ci-vert-adv-implicit-tests`). ``Upwelling_GLS_vert_adv_implicit`` checks that uniform
+salinity stays uniform, and ``Advection_ML_conservation_vert_adv_implicit`` that a two-level
+subcycled run with refluxing conserves its tracer. Each also runs its case with the option off and
+fails if the answer is unchanged, so neither can pass because the split never engaged. Neither
+checks the implicit terms in the tke and gls solves.
 
 Adding Tests
 ~~~~~~~~~~~~
@@ -222,22 +237,38 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_abort``
     Assert that a misconfigured input fails, and fails for the stated reason. The run must exit nonzero and
     the log must contain the given plain-text substring, so a successful run, a different abort, and a
-    segfault all fail the test. Prefer this to ``WILL_FAIL``, which any nonzero exit satisfies.
+    segfault all fail the test. Prefer this to ``WILL_FAIL``, which any nonzero exit satisfies. It runs
+    with ``amrex.signal_handling=0``, so the abort writes no backtrace: AMReX's handler runs ``addr2line``
+    on each frame, which took several seconds a test.
 
 ``add_test_r_selfcompare``
     Run one input twice under two sets of command-line options and require the plotfiles to agree to
     1e-11. For an invariant between two code paths, such as a driver that must reproduce another at a
-    degenerate setting, or output frequency not changing the answer. Needs no gold file.
+    degenerate setting, or output frequency not changing the answer. An optional last argument gives
+    another absolute tolerance, for two runs that should only be close. Needs no gold file.
 
 ``add_test_r_selfdiffer``
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
     to *differ* beyond 1e-11. For an option whose point is to change the answer, without a gold file: an
     option that silently does nothing makes the runs agree. The test fails if ``fcompare`` has not been
-    built, since a comparison that cannot run does not show a difference.
+    built, since a comparison that cannot run does not show a difference. Optional trailing arguments
+    also check the second run, so a feature's own property and the check that it is engaged share one
+    pair of runs: ``EXTREMA <tol> <var> <min> <max> ...`` as ``add_test_extrema``, or
+    ``CONSERVATION <column> <bound> <below|above> ...`` as ``add_test_conservation``.
 
 ``add_test_restart``
     Run an input to the end with a checkpoint partway, restart a second run from the named checkpoint,
     and require the two final plotfiles to agree: a restart must continue the run it was saved from.
+
+``add_test_restart_layout``
+    Run an input to its end with a checkpoint partway, and restart from the named checkpoint twice under
+    two sets of options that give the restarted runs different box layouts. The two restarted runs must
+    agree bitwise, cell by cell, in the final plotfile and in every field of the final checkpoint, with
+    ``remora_subset_compare``. The refined levels may be split into different boxes but must cover the
+    same cells. The first restarted run must also match the continuous run's plotfile to a given
+    tolerance, relative to each variable's largest magnitude on each level, to catch an error that is the
+    same on both layouts. Both restarted runs' logs must contain a given substring, to show the options
+    took effect. For a restart that remakes a level on new boxes.
 
 ``add_test_0``
     Require the final plotfile to equal ``plt00000`` to 1e-14. For a case whose exact solution is rest.
@@ -245,7 +276,8 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_conservation``
     Assert how far an integrated quantity drifts over a run, from the integrated-quantity log. The second
     argument names the input file, so several tests can share one case under different options, and the
-    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. An
+    trailing ``<column> <bound> <below|above>`` triples are checked by ``check_conservation.sh``. A column
+    can be a sum of columns, such as ``kineng+poteng``. An
     ``above`` bound is a control: it asserts the case drifts without the correction under test, so its
     ``below`` partner cannot pass because the case has stopped exercising anything.
 
@@ -268,12 +300,18 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     defaults.
 
 ``add_test_nc_history``, ``add_test_nc_layout``, ``add_test_nc_history_restart``
-    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` only. Compare NetCDF history files with
-    ``ncmpidiff``, which checks the headers and every value. ``add_test_nc_history`` compares the run's history file with a gold copy in
+    PnetCDF builds where CMake finds PnetCDF's ``ncmpidiff`` and ``ncmpidump`` only. Compare NetCDF
+    history files with ``ncmpidiff``, which checks the headers and every value.
+    ``add_test_nc_history`` compares the run's history file with a gold copy in
     ``REMORA_Gold_Files/<Name>/``; a value passes if it is within 1e-11 absolute or relative.
-    ``add_test_nc_layout`` runs a case under two sets of options that change the box layout and requires
-    identical files. ``add_test_nc_history_restart`` stops a run partway with a checkpoint, restarts it,
-    and requires the history file the restart continues to end up identical to that of a continuous run.
+    ``add_test_nc_layout`` runs a case under two sets of options that must not change the output, such
+    as two box layouts, and requires identical files. ``add_test_nc_history_restart`` stops a run
+    partway with a checkpoint, restarts it, and requires the history file the restart continues to end
+    up identical to that of a continuous run.
+
+``add_test_nc_times``
+    Registered in the same builds. Runs a case and requires each history file it names to hold exactly
+    the given ``ocean_time`` records, read with ``ncmpidump`` (``Tests/check_nc_times.sh``).
 
 Cheap lanes are worth adding: ``remora.max_step = 0`` with ``remora.plot_int = 1`` is a legal
 initialize-and-dump run of about a second, which is enough for ``add_test_extrema`` to pin an initial
@@ -348,9 +386,10 @@ The PnetCDF PR workflow runs both the regression and unit labels, including ``Ti
 ``TidalBoundaryReader``. Tidal model variants also check clamped elevation and tangential
 velocities, mixed Flather/outflow sides with clamped elevation, and unused-tide warnings.
 
-The lat-lon forcing interpolation as a whole needs PnetCDF and data files, so it is not in ctest; the developer
-lane ``Exec/IdealMiniGrid/inputs_frc_latlon`` and ``Tests/tools/make_latlon_forcing_test_data.py``
-make a lat-lon forcing file and a rotated grid, run, and check the result exactly.
+The lat-lon forcing interpolation as a whole is tested by ``IdealMiniGrid_frc_latlon`` (see
+:ref:`sec:ci-netcdf-data-tests`), in PnetCDF builds with ``REMORA_DATA_DIR``. Its files come from
+``Tests/tools/make_latlon_forcing_test_data.py``, which also checks a run's forcing against the
+exact fields for other decks.
 
 Regenerating gold files
 ~~~~~~~~~~~~~~~~~~~~~~~

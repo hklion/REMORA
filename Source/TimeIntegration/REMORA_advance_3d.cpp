@@ -136,6 +136,14 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
             v(i,j,k) *= two / (Hz(i,j-1,k) + Hz(i,j,k));
         });
 
+        // remora.vert_adv_implicit: the implicit part of prestep's W, the W whose explicit
+        // part rhs_uv_3d advected u and v with
+        if (solverChoice.vert_adv_implicit) {
+            Array4<Real const> const& Wi = vec_Wi[lev]->const_array(mfi);
+            implicit_vert_adv(xbx,1,0,u,Hz,Wi,pm,pn,nnew,N,dt_lev);
+            implicit_vert_adv(ybx,0,1,v,Hz,Wi,pm,pn,nnew,N,dt_lev);
+        }
+
         vert_visc_3d(xbx,1,0,u,Hz,Akv,nnew,N,dt_lev);
 
         vert_visc_3d(ybx,0,1,v,Hz,Akv,nnew,N,dt_lev);
@@ -285,6 +293,25 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
     // between here and there changes it, the fluxes or z_w
     store_particle_omega(lev, mf_W);
 #endif
+
+    // remora.vert_adv_implicit: from here on mf_W is the explicit part of W (GLS, rhs_t_3d)
+    // and vec_Wi the implicit part, for the tracers. The momentum update above is done with
+    // prestep's.
+    if (solverChoice.vert_adv_implicit) {
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for ( MFIter mfi(mf_cons, TilingIfNotGPU()); mfi.isValid(); ++mfi )
+        {
+            Box gbx1D = mfi.growntilebox(IntVect(NGROW-1,NGROW-1,0));
+            gbx1D.makeSlab(2,0);
+            auto W = mf_W.array(mfi);
+            split_W(gbx1D, W, W, vec_Wi[lev]->array(mfi),
+                    mf_Huon->const_array(mfi), mf_Hvom->const_array(mfi), mf_Hz->const_array(mfi),
+                    mf_pm->const_array(mfi), mf_pn->const_array(mfi), mf_mskr->const_array(mfi),
+                    N, dt_lev, solverChoice.vert_adv_cu_max);
+        }
+    }
 
     const int nstp = (iic) % 2;
     nnew = 1-nstp;
@@ -458,6 +485,17 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
         Array4<Real const> const& Hz  = mf_Hz->const_array(mfi);
 
         Box bx = mfi.tilebox();
+
+        // remora.vert_adv_implicit: rhs_t_3d divided by the new Hz, which the whole of W
+        // made, so the implicit solve uses the same thickness
+        if (solverChoice.vert_adv_implicit) {
+            Array4<Real const> const& Wi = vec_Wi[lev]->const_array(mfi);
+            Array4<Real const> const& pm = mf_pm->const_array(mfi);
+            Array4<Real const> const& pn = mf_pn->const_array(mfi);
+            for (int i_comp=0; i_comp < ncons; i_comp++) {
+                implicit_vert_adv(bx,0,0,mf_cons.array(mfi,i_comp),Hz,Wi,pm,pn,nnew,N,dt_lev);
+            }
+        }
 
         for (int i_comp=0; i_comp < ncons; i_comp++) {
             vert_visc_3d(bx,0,0,mf_cons.array(mfi,i_comp),Hz,

@@ -81,10 +81,11 @@ NCVectorTimeSeries::Initialize ()
 void
 NCVectorTimeSeries::update_interpolated_to_time (double time, int lev, MultiFab* x, MultiFab* y,
                                                  const Vector<Geometry>& geom,
-                                                 const Vector<IntVect>& ref_ratio)
+                                                 const Vector<IntVect>& ref_ratio,
+                                                 bool caller_fills_ghosts)
 {
-    m_series[0]->update_interpolated_to_time(time, lev, x, geom, ref_ratio);
-    m_series[1]->update_interpolated_to_time(time, lev, y, geom, ref_ratio);
+    m_series[0]->update_interpolated_to_time(time, lev, x, geom, ref_ratio, caller_fills_ghosts);
+    m_series[1]->update_interpolated_to_time(time, lev, y, geom, ref_ratio, caller_fills_ghosts);
 }
 
 NCTimeSeries&

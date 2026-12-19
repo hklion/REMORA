@@ -9,6 +9,7 @@
  */
 #include "REMORA_KPP.H"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -147,10 +148,10 @@ int main ()
                 const double G = (s - 2.0) + (3.0 - 2.0 * s) * G1 + (s - 1.0) * dG1;
                 return d * kpp_velocity_scales(Real(d), Real(B), Real(us)).wm * (1.0 + s * G);
             };
-            const double e = 1.0e-4;
+            const double e = 1.0e-2;
             check("K-profile value at the edge", profile(h), K, 1.0e-12);
             check("K-profile slope at the edge", (profile(h + e) - profile(h - e)) / (2.0 * e),
-                  dKdd, 1.0e-4);
+                  dKdd, std::max(1.0e-4, 1.0e4 * eps));
         }
         // Limited to nonpositive values, where the coefficient grows steeply into the interior
         if (!(kpp_shape_slope(Real(K), Real(1.0), Real(1.0e-3), Real(0.0), Real(ustar))

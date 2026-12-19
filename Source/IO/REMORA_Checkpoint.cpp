@@ -532,6 +532,9 @@ REMORA::ReadCheckpointFile ()
         DistributionMapping dm = MakeDistributionMap(lev, chk_ba[lev]);
 
         MakeNewLevelFromScratch (lev, t_new[lev], chk_ba[lev], dm);
+        // When the step that wrote this state started, the time cons_old belongs to. A regrid
+        // before the next step interpolates new cells' cons_old from the coarser level there.
+        t_old[lev] = t_new[lev] - dt[lev];
     }
 
     // read in the MultiFab data
@@ -677,6 +680,8 @@ REMORA::ReadCheckpointFile ()
            VisMF::Read(*(vec_Dubar_new[lev]), dubar_name);
            VisMF::Read(*(vec_Dvbar_new[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Dvbar"));
            Dubar_fresh[lev] = 0;
+           // dt, read from the header, is still that of the last step taken
+           Dubar_dt[lev] = dt[lev];
        }
 
        stretch_transform(lev);

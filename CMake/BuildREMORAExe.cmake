@@ -98,6 +98,18 @@ function(build_remora_lib remora_lib_name)
     target_compile_definitions(${remora_lib_name} PUBLIC REMORA_USE_BIOLOGY_DIAG)
   endif()
 
+  # GCC 13.3 miscompiles the reflecting sides of impose_cons_bcs when it unswitches the loop on
+  # the boundary type (GCC PR 109934, fixed in 13.4): the mirrored values are never stored.
+  # Some distribution compilers that report 13.2, such as Ubuntu's 13.2.0-23ubuntu4, do too.
+  # Source/BoundaryConditions/Make.package does the same for GNU make.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+     AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.2
+     AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13.4)
+    set_property(SOURCE ${SRC_DIR}/BoundaryConditions/REMORA_BoundaryConditions_cons.cpp
+                 APPEND PROPERTY COMPILE_OPTIONS
+                 $<$<COMPILE_LANGUAGE:CXX>:-fno-unswitch-loops>)
+  endif()
+
   if((NOT REMORA_BUILD_EXECUTABLES) OR REMORA_BUILD_LIBRARY_ONLY)
     # In library-only superbuild mode, archive extraction + weak amrex_probinit
     # requires a forced reference path (see REMORA.cpp/REMORA_Prob.cpp link anchor).
@@ -173,6 +185,7 @@ function(build_remora_lib remora_lib_name)
        ${SRC_DIR}/TimeIntegration/REMORA_vert_visc_3d.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_update_massflux_3d.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_compute_W.cpp
+       ${SRC_DIR}/TimeIntegration/REMORA_vert_adv_implicit.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_vert_mean_3d.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_ComputeTimestep.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_TimeStep.cpp

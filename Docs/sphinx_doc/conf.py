@@ -54,7 +54,7 @@ source_suffix = '.rst'
 # The master toctree document.
 master_doc = 'index'
 
-linkcheck_ignore = ['https://www.myroms.org/']
+linkcheck_ignore = ['https://www.myroms.org/', 'https://yt-project.org/']
 
 # General information about the project.
 project   = u'REMORA'

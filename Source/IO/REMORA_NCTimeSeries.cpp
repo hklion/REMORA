@@ -405,22 +405,26 @@ void NCTimeSeries::Initialize() {
     // NetCDF data is always read and temporally interpolated on level 0.
     mf_before = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_after = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
-    mf_interp_lev0 = new amrex::MultiFab(mf_var->boxArray(), mf_var->DistributionMap(), 1, mf_var->nGrowVect());
     mf_before->setVal(0.0);
     mf_after->setVal(0.0);
-    mf_interp_lev0->setVal(0.0);
 
     // dummy initialization
     i_time_before = -100;
 }
 
 /**
- * @param time   time to interpolate to
+ * @param[in   ] time                 time to interpolate to
+ * @param[in   ] lev                  level to fill
+ * @param[inout] mf_lev               data on level lev
+ * @param[in   ] geom                 geometry of every level
+ * @param[in   ] ref_ratio            refinement ratio between each level and the next
+ * @param[in   ] caller_fills_ghosts  whether the caller fills mf_lev's ghost cells right after
  */
 void NCTimeSeries::update_interpolated_to_time (double time, int lev,
                                                 amrex::MultiFab* mf_lev,
                                                 const amrex::Vector<amrex::Geometry>& geom,
-                                                const amrex::Vector<amrex::IntVect>& ref_ratio) {
+                                                const amrex::Vector<amrex::IntVect>& ref_ratio,
+                                                bool caller_fills_ghosts) {
     BL_PROFILE("NCTimeSeries::update_interpolated_to_time()");
 
     // Wrap into [ocean_times[0], ocean_times[0]+cycle_length], which the padded time
@@ -445,9 +449,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
         return;
     }
 
-    if (!have_interp_lev0 || interp_lev0_time != l_time) {
-        interpolate_lev0_to_time(time, l_time);
-    }
+    select_records(time, l_time);
 
     amrex::MultiFab* mf_to_fill_lev = mf_lev;
     if (save_interpolated) {
@@ -471,7 +473,15 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
 
     last_updated_lev = lev;
 
-    fill_level_from_lev0(lev, mf_to_fill_lev, geom, ref_ratio);
+    if (lev == 0) {
+        // Only the cells the file sets: the domain and the ring it holds outside a non-nodal
+        // edge. The caller's ghost fill sets the cells beyond.
+        interpolate_records_in_time(*mf_to_fill_lev, *mf_before, *mf_after, l_time, true);
+    } else {
+        // A saved buffer is read as it is, ghost cells included
+        fill_finer_level(lev, *mf_to_fill_lev, geom, ref_ratio, l_time,
+                         save_interpolated || !caller_fills_ghosts);
+    }
 }
 
 /**
@@ -479,7 +489,7 @@ void NCTimeSeries::update_interpolated_to_time (double time, int lev,
  * @param[in   ] l_time  that time within the series, wrapped into one cycle for a cycling series
  */
 void
-NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
+NCTimeSeries::select_records (double time, double l_time)
 {
     // Figure out time index:
     int i_time_before_old = i_time_before;
@@ -517,70 +527,71 @@ NCTimeSeries::interpolate_lev0_to_time (double time, double l_time)
         read_in_at_time(mf_after,  i_time_after);
         read_in_at_time(mf_before, i_time_before);
     }
+}
 
+/**
+ * @param[inout] dst            data laid out like before and after
+ * @param[in   ] before         the record at or before l_time, on dst's layout
+ * @param[in   ] after          the record after it, likewise
+ * @param[in   ] l_time         time within the series, between the records select_records chose
+ * @param[in   ] data_box_only  whether to set only where the file holds data on level 0, rather
+ *                              than every cell of dst
+ */
+void
+NCTimeSeries::interpolate_records_in_time (amrex::MultiFab& dst, const amrex::MultiFab& before,
+                                           const amrex::MultiFab& after, double l_time,
+                                           bool data_box_only)
+{
     // Both differences are small, so Real holds them even when the times do not.
     const amrex::Real dt = static_cast<amrex::Real>(time_after - time_before);
     const amrex::Real time_since_before = static_cast<amrex::Real>(l_time - time_before);
 
-    // Fill everywhere the file holds data: the domain plus the ROMS ring outside a non-nodal
-    // edge. That includes every ghost cell inside the domain, which the FillPatch after this would
+    // Everywhere the file holds data: the domain plus the ROMS ring outside a non-nodal edge.
+    // That includes every ghost cell inside the domain, which the FillPatch after this would
     // refill with the same values from the neighbouring box, except where no box is there
-    // (remora.drop_dry_boxes): those cells would otherwise keep whatever mf_interp_lev0 held.
+    // (remora.drop_dry_boxes): those cells would otherwise keep whatever dst held.
     const amrex::Box data_box = lev0_data_box();
 
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
-    for (amrex::MFIter mfi(*mf_interp_lev0,true); mfi.isValid(); ++mfi) {
-        amrex::Box bx = mfi.growntilebox() & data_box;
-
-
-        // Temporal interpolation is done once on level 0.
-        amrex::MultiFab* mf_to_fill = mf_interp_lev0;
-        amrex::Array4<amrex::Real> to_fill = mf_to_fill->array(mfi);
-        amrex::Array4<const amrex::Real> before = mf_before->const_array(mfi);
-        amrex::Array4<const amrex::Real> after  = mf_after->const_array(mfi);
+    for (amrex::MFIter mfi(dst, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const amrex::Box bx = data_box_only ? (mfi.growntilebox() & data_box)
+                                            : mfi.growntilebox();
+        amrex::Array4<amrex::Real> to_fill = dst.array(mfi);
+        amrex::Array4<const amrex::Real> b = before.const_array(mfi);
+        amrex::Array4<const amrex::Real> a = after.const_array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
         {
-            to_fill(i,j,k) = before(i,j,k) + time_since_before * (after(i,j,k) - before(i,j,k)) / dt;
+            to_fill(i,j,k) = b(i,j,k) + time_since_before * (a(i,j,k) - b(i,j,k)) / dt;
         });
     }
-
-    have_interp_lev0 = true;
-    interp_lev0_time = l_time;
 }
 
 /**
- * @param[in   ] lev             level to fill
- * @param[inout] mf_to_fill_lev  data on level lev, filled from mf_interp_lev0
+ * The spatial interpolation reads coarse cells one beyond the coarse cell under each fine
+ * cell, so near the physical boundary it reads level-0 ghost cells. It reads them from a copy
+ * of level 0 under the finer level's boxes, which is all the interpolation reads. Copying
+ * and interpolating in time both work cell by cell, so either can come first. Each record is
+ * therefore extended and copied only when it changes, and every call interpolates the copies
+ * in time and then in space.
+ *
+ * @param[in   ] lev             level to fill, above 0
+ * @param[inout] mf_to_fill_lev  data on level lev
  * @param[in   ] geom            geometry of every level
  * @param[in   ] ref_ratio       refinement ratio between each level and the next
+ * @param[in   ] l_time          time within the series, between the records select_records chose
+ * @param[in   ] exchange_ghosts whether to fill the ghost cells other boxes' valid cells cover
+ *                               from them afterwards
  */
 void
-NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
-                                    const amrex::Vector<amrex::Geometry>& geom,
-                                    const amrex::Vector<amrex::IntVect>& ref_ratio)
+NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
+                                const amrex::Vector<amrex::Geometry>& geom,
+                                const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
+                                bool exchange_ghosts)
 {
-    if (lev == 0) {
-        // Only the cells the time interpolation sets: the domain and the ring the file holds
-        // outside a non-nodal edge. The caller's ghost fill sets the cells beyond them.
-        const amrex::Box data_box = lev0_data_box();
-#ifdef AMREX_USE_OMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
-        for (amrex::MFIter mfi(*mf_to_fill_lev, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-            const amrex::Box bx = mfi.growntilebox() & data_box;
-            amrex::Array4<amrex::Real> dst = mf_to_fill_lev->array(mfi);
-            amrex::Array4<const amrex::Real> src = mf_interp_lev0->const_array(mfi);
-            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
-            {
-                dst(i,j,k) = src(i,j,k);
-            });
-        }
-        return;
-    }
+    AMREX_ASSERT(lev > 0);
 
-    amrex::PhysBCFunctNoOp null_bc_for_fill;
     amrex::Vector<amrex::BCRec> null_dom_bcs(1);
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         null_dom_bcs[0].setLo(dir, amrex::BCType::int_dir);
@@ -588,97 +599,148 @@ NCTimeSeries::fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
     }
 
     amrex::Interpolater* mapper = nullptr;
-    const auto& idx_type = mf_to_fill_lev->ixType();
+    const auto& idx_type = mf_to_fill_lev.ixType();
     if (idx_type == amrex::IndexType(amrex::IntVect(0,0,0))) {
         mapper = &amrex::cell_cons_interp;
     } else {
         mapper = &amrex::face_cons_linear_interp;
     }
 
-    // The interpolation reads coarse cells one beyond the coarse cell under each fine cell, so
-    // near the physical boundary it reads level-0 ghost cells (#759). The time interpolation
-    // above set the domain, the ring the file holds outside a non-nodal edge, and the ghost
-    // cells inside the domain. Copy the outermost of those rows outward across each
-    // non-periodic side, then fill the ghost cells across a periodic edge from the cells they
-    // image. EnforcePeriodicity reads ghost cells too, so a cell that is both beyond a
-    // periodic edge and outside a wall gets its image's (already extended) value, and every
-    // ghost cell then agrees with its periodic image. Only the copy used here is changed;
-    // level 0 itself returned above.
-    {
-        const amrex::Box dbx = lev0_data_box();
-        const bool per_x = geom[0].isPeriodic(0);
-        const bool per_y = geom[0].isPeriodic(1);
-#ifdef AMREX_USE_OMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
-        for (amrex::MFIter mfi(*mf_interp_lev0,true); mfi.isValid(); ++mfi) {
-            const amrex::Box bx = mfi.growntilebox();
-            amrex::Array4<amrex::Real> a = mf_interp_lev0->array(mfi);
-            const auto lo = amrex::lbound(dbx);
-            const auto hi = amrex::ubound(dbx);
-            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
-            {
-                const int ii = per_x ? i : amrex::max(lo.x, amrex::min(hi.x, i));
-                const int jj = per_y ? j : amrex::max(lo.y, amrex::min(hi.y, j));
-                // Only cells outside the data in a non-periodic direction are written, and
-                // their sources lie inside it in every non-periodic direction
-                if (ii != i || jj != j) { a(i,j,k) = a(ii,jj,k); }
-            });
-        }
-        mf_interp_lev0->EnforcePeriodicity(geom[0].periodicity());
-        // Across a periodic edge that replaced the ring the file holds with its periodic
-        // image, so level 0 needs the time interpolation redone before it copies again
-        have_interp_lev0 = false;
-    }
-
-    // Take the coarse data from those ghost cells, without periodic wrap: each coarse cell
-    // then has a single source, its own value, as every ghost cell now holds the value the
+    // Take the coarse data from the extended ghost cells, without periodic wrap: each coarse
+    // cell then has a single source, its own value, as every ghost cell holds the value the
     // wrap would give. Fill the fine ghost cells outside the domain as far as the coarse
-    // ghost cells reach, horizontally only: nothing above fills level-0 ghost cells in z.
+    // ghost cells reach, horizontally only: nothing fills level-0 ghost cells in z.
     const amrex::IntVect ratio = cumulative_ref_ratio(lev, ref_ratio);
-    const amrex::IntVect cng = mf_interp_lev0->nGrowVect();
-    const amrex::IntVect fng = mf_to_fill_lev->nGrowVect();
+    const amrex::IntVect cng = mf_before->nGrowVect();
+    const amrex::IntVect fng = mf_to_fill_lev.nGrowVect();
     const auto coarsener = mapper->BoxCoarsener(ratio);
     amrex::IntVect ng_outside(0);
-    bool fits = true;
     for (int d = 0; d < AMREX_SPACEDIM; ++d) {
-        bool found = false;
-        for (int n = (d < 2) ? fng[d] : 0; n >= 0 && !found; --n) {
+        for (int n = (d < 2) ? fng[d] : 0; n >= 0; --n) {
             amrex::IntVect nv(0);
             nv[d] = n;
             const amrex::Box crse = coarsener.doit(amrex::Box(-nv, amrex::IntVect(32), idx_type));
             if (-crse.smallEnd(d) <= cng[d]) {
                 ng_outside[d] = n;
-                found = true;
+                break;
             }
         }
-        fits = fits && found;
+    }
+    const amrex::Geometry& cg = geom[0];
+    const amrex::Geometry crse_geom_nonperiodic(cg.Domain(), cg.ProbDomain(), cg.Coord(),
+                                                amrex::Array<int,AMREX_SPACEDIM>{AMREX_D_DECL(0,0,0)});
+
+    // The copies under this level's boxes, made again when the level is remade
+    if (static_cast<int>(finer_patch.size()) <= lev) {
+        finer_patch.resize(lev+1);
+    }
+    auto& patch = finer_patch[lev];
+    const amrex::BoxArray& fba = mf_to_fill_lev.boxArray();
+    const amrex::DistributionMapping& fdm = mf_to_fill_lev.DistributionMap();
+    if (!patch || patch->ba != fba || patch->dm != fdm || patch->ngrow != fng ||
+        patch->ratio != ratio) {
+        patch = std::make_unique<FinerLevelPatch>();
+        patch->ba = fba;
+        patch->dm = fdm;
+        patch->ngrow = fng;
+        patch->ratio = ratio;
+        // The coarse cells, and the level-0 ghost cells they come from, that
+        // amrex::InterpFromCoarseLevel would gather for these fine ghost cells
+        const amrex::PhysBCFunctUseCoarseGhost erfbc(*mf_before, fng, ng_outside, ratio, mapper);
+        patch->send_ghost = erfbc.cghost;
+        const amrex::BoxArray cba = amrex::coarsen(fba, ratio);
+        for (amrex::MultiFab* mf : {&patch->before, &patch->after, &patch->interp}) {
+            mf->define(cba, fdm, 1, erfbc.src_ghost);
+            // The space interpolation never reads cells that no level-0 data reaches, but the
+            // time interpolation does
+            mf->setVal(0.0);
+        }
     }
 
-    if (fits) {
-        const amrex::Geometry& cg = geom[0];
-        const amrex::Geometry crse_geom_nonperiodic(cg.Domain(), cg.ProbDomain(), cg.Coord(),
-                                                    amrex::Array<int,AMREX_SPACEDIM>{AMREX_D_DECL(0,0,0)});
-        amrex::InterpFromCoarseLevel(*mf_to_fill_lev, fng, ng_outside, *mf_interp_lev0,
-                                     0, 0, 1,
-                                     crse_geom_nonperiodic, geom[lev],
-                                     ratio, mapper, null_dom_bcs, 0);
-    } else {
-        // Too few level-0 ghost cells for the stencil at the boundary: as before
-        amrex::InterpFromCoarseLevel(*mf_to_fill_lev, zero, *mf_interp_lev0,
-                                     0, 0, 1,
-                                     geom[0], geom[lev],
-                                     null_bc_for_fill, 0, null_bc_for_fill, 0,
-                                     ratio, mapper, null_dom_bcs, 0);
+    // Bring the copies up to the records select_records chose, moving the later one down
+    // when the series has stepped forward by one record
+    if (patch->i_after == i_time_before && patch->i_before != i_time_before) {
+        std::swap(patch->before, patch->after);
+        std::swap(patch->i_before, patch->i_after);
+    }
+    if (patch->i_before != i_time_before) {
+        copy_extended_record(*mf_before, patch->before, geom[0], patch->send_ghost);
+        patch->i_before = i_time_before;
+    }
+    if (patch->i_after != i_time_before + 1) {
+        copy_extended_record(*mf_after, patch->after, geom[0], patch->send_ghost);
+        patch->i_after = i_time_before + 1;
     }
 
-    mf_to_fill_lev->FillBoundary(geom[lev].periodicity());
+    interpolate_records_in_time(patch->interp, patch->before, patch->after, l_time, false);
+
+    // What amrex::InterpFromCoarseLevel does after gathering the coarse cells, with a
+    // PhysBCFunctUseCoarseGhost, whose boundary fills do nothing
+    amrex::Box fdomain_g(amrex::convert(geom[lev].Domain(), idx_type));
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        fdomain_g.grow(d, geom[lev].isPeriodic(d) ? fng[d] : ng_outside[d]);
+    }
+    amrex::FillPatchInterp(mf_to_fill_lev, 0, patch->interp, 0, 1, fng,
+                           crse_geom_nonperiodic, geom[lev], fdomain_g,
+                           ratio, mapper, null_dom_bcs, 0);
+
+    if (exchange_ghosts) {
+        mf_to_fill_lev.FillBoundary(geom[lev].periodicity());
+    }
+}
+
+/**
+ * The time interpolation sets the domain, the ring the file holds outside a non-nodal edge,
+ * and the ghost cells inside the domain. Copy the outermost of those rows outward across each
+ * non-periodic side, then fill the ghost cells across a periodic edge from the cells they
+ * image. EnforcePeriodicity reads ghost cells too, so a cell that is both beyond a periodic
+ * edge and outside a wall gets its image's (already extended) value, and every ghost cell
+ * then agrees with its periodic image. The record itself is left alone: level 0 reads its
+ * ring across a periodic edge.
+ *
+ * @param[in   ] record      a level-0 record
+ * @param[inout] patch       its copy under a finer level's boxes
+ * @param[in   ] geom0       level-0 geometry
+ * @param[in   ] send_ghost  the level-0 ghost cells the copy reads
+ */
+void
+NCTimeSeries::copy_extended_record (const amrex::MultiFab& record, amrex::MultiFab& patch,
+                                    const amrex::Geometry& geom0, const amrex::IntVect& send_ghost)
+{
+    BL_PROFILE("NCTimeSeries::copy_extended_record()");
+    amrex::MultiFab ext(record.boxArray(), record.DistributionMap(), 1, record.nGrowVect());
+    amrex::MultiFab::Copy(ext, record, 0, 0, 1, record.nGrowVect());
+
+    const amrex::Box dbx = lev0_data_box();
+    const bool per_x = geom0.isPeriodic(0);
+    const bool per_y = geom0.isPeriodic(1);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
+#endif
+    for (amrex::MFIter mfi(ext, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const amrex::Box bx = mfi.growntilebox();
+        amrex::Array4<amrex::Real> a = ext.array(mfi);
+        const auto lo = amrex::lbound(dbx);
+        const auto hi = amrex::ubound(dbx);
+        amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k)
+        {
+            const int ii = per_x ? i : amrex::max(lo.x, amrex::min(hi.x, i));
+            const int jj = per_y ? j : amrex::max(lo.y, amrex::min(hi.y, j));
+            // Only cells outside the data in a non-periodic direction are written, and
+            // their sources lie inside it in every non-periodic direction
+            if (ii != i || jj != j) { a(i,j,k) = a(ii,jj,k); }
+        });
+    }
+    ext.EnforcePeriodicity(geom0.periodicity());
+
+    patch.ParallelCopy(ext, 0, 0, 1, send_ghost, patch.nGrowVect(),
+                       amrex::Periodicity::NonPeriodic());
 }
 
 amrex::Box
 NCTimeSeries::lev0_data_box () const
 {
-    const auto nodality = mf_interp_lev0->ixType();
+    const auto nodality = mf_before->ixType();
     return amrex::grow(amrex::convert(domain, nodality),
                        amrex::IntVect(1-nodality[0],1-nodality[1],0));
 }

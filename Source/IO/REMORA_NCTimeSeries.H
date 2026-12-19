@@ -60,26 +60,47 @@ class NCTimeSeries
          *         and fill data for level lev
          *
          * Without save_interpolated the data go into mf_lev on every call, also for a
-         * repeated time, so the caller may change mf_lev in between. */
+         * repeated time, so the caller may change mf_lev in between.
+         *
+         * On a level above 0 the ghost cells of mf_lev that other boxes' valid cells cover are
+         * then filled from them, unless caller_fills_ghosts: a caller that fills mf_lev's ghost
+         * cells itself, right after, from mf_lev's valid cells, can skip that exchange. With
+         * save_interpolated the saved buffer is filled instead of mf_lev, and its ghost cells
+         * are always exchanged; the flag then has no effect. */
         void update_interpolated_to_time (double time, int lev,
                                           amrex::MultiFab* mf_lev,
                                           const amrex::Vector<amrex::Geometry>& geom,
-                                          const amrex::Vector<amrex::IntVect>& ref_ratio);
+                                          const amrex::Vector<amrex::IntVect>& ref_ratio,
+                                          bool caller_fills_ghosts = false);
 
         /** \brief Access interpolated data saved for a specific level */
         const amrex::MultiFab* get_interpolated_mf (int lev) const;
 
         // Kernels. Public because CUDA does not allow a device lambda in a private member.
 
-        /** \brief Interpolate the records around l_time, the time within the series, into
-         *         mf_interp_lev0, reading records as needed */
-        void interpolate_lev0_to_time (double time, double l_time);
+        /** \brief Interpolate in time, to l_time, between the records before and after that
+         *         select_records chose, into dst: where the file holds data on level 0, or
+         *         everywhere */
+        void interpolate_records_in_time (amrex::MultiFab& dst, const amrex::MultiFab& before,
+                                          const amrex::MultiFab& after, double l_time,
+                                          bool data_box_only);
 
-        /** \brief Fill mf_to_fill_lev on level lev from mf_interp_lev0 */
-        void fill_level_from_lev0 (int lev, amrex::MultiFab* mf_to_fill_lev,
-                                   const amrex::Vector<amrex::Geometry>& geom,
-                                   const amrex::Vector<amrex::IntVect>& ref_ratio);
+        /** \brief Fill mf_to_fill_lev on level lev, above 0, interpolating in space from the
+         *         level-0 records interpolated in time to l_time */
+        void fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
+                               const amrex::Vector<amrex::Geometry>& geom,
+                               const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
+                               bool exchange_ghosts);
+
+        /** \brief Copy a level-0 record, with its ghost cells extended beyond the domain,
+         *         onto the coarse boxes under a finer level */
+        void copy_extended_record (const amrex::MultiFab& record, amrex::MultiFab& patch,
+                                   const amrex::Geometry& geom0, const amrex::IntVect& send_ghost);
     private:
+        /** \brief Make mf_before and mf_after the records around l_time, the time within the
+         *         series, reading them as needed. time, as given, is for messages. */
+        void select_records (double time, double l_time);
+
         /** \brief Read in data from file at time index itime and fill into mf */
         void read_in_at_time (amrex::MultiFab* mf, int itime);
 
@@ -145,12 +166,26 @@ class NCTimeSeries
         amrex::MultiFab* mf_before;
         /// Multifab to store data at time_after
         amrex::MultiFab* mf_after;
-        /// Multifab storing temporally interpolated data on level 0
-        amrex::MultiFab* mf_interp_lev0;
-        /// Whether mf_interp_lev0 holds data interpolated to interp_lev0_time
-        bool have_interp_lev0 = false;
-        /// Time, within the series, mf_interp_lev0 was last interpolated to
-        double interp_lev0_time = 0.0;
+        /** The level-0 records under a finer level's boxes, with the ghost cells its spatial
+         *  interpolation reads, as amrex::InterpFromCoarseLevel would gather them */
+        struct FinerLevelPatch {
+            /// The finer level's layout and cumulative refinement ratio these were made for
+            amrex::BoxArray ba;
+            amrex::DistributionMapping dm;
+            amrex::IntVect ngrow;
+            amrex::IntVect ratio;
+            /// The level-0 ghost cells the copy reads
+            amrex::IntVect send_ghost;
+            /// Copies of the records, and their time interpolation, on the level's coarsened boxes
+            amrex::MultiFab before;
+            amrex::MultiFab after;
+            amrex::MultiFab interp;
+            /// Time indices of the records copied into before and after
+            int i_before = -1;
+            int i_after = -1;
+        };
+        /// For each level above 0 that has been filled
+        amrex::Vector<std::unique_ptr<FinerLevelPatch>> finer_patch;
         /// Interpolated data on each requested AMR level if save_interpolated=true
         amrex::Vector<std::unique_ptr<amrex::MultiFab>> mf_interpolated_lev;
         /// Whether mf_interpolated_lev[lev] holds data at interpolated_time_lev[lev]

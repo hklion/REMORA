@@ -165,11 +165,12 @@ vertical derivatives of density and velocity come from the same splines or cente
 as the shear of the interior mixing (``remora.kpp_ri_splines``). :math:`w_s` and :math:`w_m` are
 the turbulent velocity scales of Large et al. (1994) for scalars and momentum. Under unstable
 forcing they are evaluated no deeper than :math:`\epsilon h`, with :math:`h` from the previous
-step (zero on the first step). Under stable forcing (:math:`u_* > 0`, :math:`B_f(h) > 0`),
-:math:`h` is at most the Ekman depth :math:`0.7 u_*/|f|` and the Monin-Obukhov depth
-:math:`u_*^3/(\kappa B_f(h))`. :math:`h` is limited to the water column. With
-``remora.kpp_shapiro = true`` it is then smoothed horizontally by a 1-2-1 average in y and then
-in x over wet cells.
+step (zero on the first step). A refined level created or changed by a regrid keeps :math:`h`
+where it already had cells and interpolates it from the coarser level elsewhere. Under stable
+forcing (:math:`u_* > 0`, :math:`B_f(h) > 0`), :math:`h` is at most the Ekman depth
+:math:`0.7 u_*/|f|` and the Monin-Obukhov depth :math:`u_*^3/(\kappa B_f(h))`. :math:`h` is
+limited to the water column. With ``remora.kpp_shapiro = true`` it is then smoothed horizontally
+by a 1-2-1 average in y and then in x over wet cells.
 
 In the layer, at fractional depth :math:`\sigma = d/h`,
 
@@ -219,7 +220,7 @@ layer also reaches, each coefficient is the larger of the two layers' values. Th
 nonlocal transport.
 
 The height of the layer is the 2D plotfile variable ``hbbl`` (the height of its top, negative
-below the surface). Checkpoints store it.
+below the surface). Checkpoints store it, and a regrid carries it over as it does ``hsbl``.
 
 Differences from ROMS
 ~~~~~~~~~~~~~~~~~~~~~

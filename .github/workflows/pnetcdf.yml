@@ -24,7 +24,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-    - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+    - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
       with:
         predicate-quantifier: every
@@ -101,12 +101,12 @@ jobs:
         restore-keys: |
              ccache-${{ github.workflow }}-${{ github.job }}-git-
 
-    # The IdealMiniGrid and IdealRivGrid regression tests read their NetCDF files from REMORA-data
+    # Some regression tests read their NetCDF files from REMORA-data
     - name: Get REMORA-data
       run: |
         git clone --depth 1 --filter=blob:none --sparse \
           https://github.com/remora-ocean/REMORA-data.git ${{runner.workspace}}/REMORA-data
-        git -C ${{runner.workspace}}/REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid
+        git -C ${{runner.workspace}}/REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy Dogbone
 
     - name: Configure CMake
       run: |
