@@ -597,8 +597,6 @@ control, above it. The bounds come from measurement.
 +---------------------------------------+------------+------------------------------------------------+
 | Advection_3L_conservation             | tracer     | the same as the first, with three levels       |
 +---------------------------------------+------------+------------------------------------------------+
-| Advection_3L_conservation_control     | tracer     | the same as the second, with three levels      |
-+---------------------------------------+------------+------------------------------------------------+
 | Advection_conservation_baseline       | tracer,    | on one level, both drift below 1e-12           |
 |                                       |            |                                                |
 |                                       | volume     |                                                |

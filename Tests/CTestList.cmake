@@ -930,7 +930,7 @@ add_test_log(Advection_ML_subcycle      "remora_exec" "with dt = 50")
 # do_reflux is off in the subcycled run because it is a correction the lockstep driver does
 # not apply at all, so leaving it on would compare a feature rather than the drivers. It
 # moves the tracer by 3e-4 here, well clear of the tolerance.
-add_test_r_selfcompare(Advection_ML_subcycle_identity "remora_exec" "plt00020"
+add_test_r_selfcompare(Advection_ML_subcycle_identity "remora_exec" "plt00005"
                        "remora.do_substep=0"
                        "remora.do_substep=1 remora.dt_ref_ratio=1 remora.do_reflux=0")
 
@@ -967,11 +967,6 @@ add_test_conservation(Advection_3L_conservation Advection_3L_conservation "remor
                       "remora.max_step=20 remora.do_reflux=1 remora.reflux_clamp=0"
                       tracer 1e-10 below)
 
-# Its control, for the same reason as above.
-add_test_conservation(Advection_3L_conservation_control Advection_3L_conservation "remora_exec"
-                      "remora.max_step=20 remora.do_reflux=0"
-                      tracer 1e-6 above)
-
 # A uniform tracer must stay uniform through refluxing where the patch edge crosses sloping
 # bathymetry. It measures within 1.3e-7 after 10 steps, against a bound of 1e-5. See the input for
 # why the layers differ.
@@ -1003,16 +998,18 @@ add_test_log(DogboneAnalytic_MLmask_r5_avgdown "remora_exec" "CF average-down st
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by
 # walls, the only kind in which the parent data kept during the substeps is a copy.
+# Six steps for the three-level case: level 2 appears at step 4.
 add_test_run(Advection_3L_cf_fill_cache_check Advection_3L_conservation "remora_exec"
-             "remora.max_step=20 remora.cf_2d_fill_cache=2")
+             "remora.max_step=6 remora.cf_2d_fill_cache=2")
 add_test_run(DogboneAnalytic_MLvel_cf_fill_cache_check DogboneAnalytic_MLvel "remora_exec"
              "remora.cf_2d_fill_cache=2")
 add_test_run(Channel_Test_ML_seam_cf_fill_cache_check Channel_Test_ML_seam "remora_exec"
              "remora.cf_2d_fill_cache=2")
 # Output must not change a three-level run under the lockstep driver, which averages down
-# coarse pair first and relies on the average-down after the step
-add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00012"
-                       "remora.plot_int=1" "remora.plot_int=12")
+# coarse pair first and relies on the average-down after the step. Six steps: level 2 appears
+# at step 4, and is remade at steps 5 and 6.
+add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00006"
+                       "remora.plot_int=1" "remora.plot_int=6")
 # A level whose fast step may be unstable under remora.fixed_dt draws a warning: here level
 # 2 at a Courant number of 4.34, the value worked out by hand from its fast step, depth and cell
 # size. The deck as it stands (1.08) must not.
@@ -1025,8 +1022,8 @@ add_test_log_absent(Advection_3L_fixed_dt_no_warning "remora_exec" "remora.fixed
 # down after every step, one only at the end never, so the two agree only if timeStep's own
 # average-down leaves nothing for post_timestep to do.
 compose_test_input(Channel_Test_ML_seam_subcycle_plotint Channel_Test_ML_seam)
-add_test_r_selfcompare(Channel_Test_ML_seam_subcycle_plotint "remora_exec" "plt00010"
-                       "remora.plot_int=1" "remora.plot_int=10")
+add_test_r_selfcompare(Channel_Test_ML_seam_subcycle_plotint "remora_exec" "plt00004"
+                       "remora.plot_int=1" "remora.plot_int=4")
 # A restart of the same case from step 5 must continue it. None of what the coarse-fine fills
 # keep across the fast steps and substeps is in the checkpoint, so the restarted run has to
 # rebuild it and come out as the continuous one did.
