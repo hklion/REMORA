@@ -1059,9 +1059,11 @@ add_test_restart(Channel_Test_ML_seam_subcycle_restart "remora_exec" "plt00010" 
 # patch stops one coarse cell short of its own periodic image, where a coarse-fine ghost cell
 # and the cell it wraps to differ. In Channel_Test_3L_remake_grow level 2 grows to a wall at
 # that regrid in all three runs, and in the restarted ones its new cells read the ghost cells
-# beyond the wall of level 1, which the same regrid remakes.
+# beyond the wall of level 1, which the same regrid remakes. Channel_Test_3L_remake_trend is
+# the subcycled one with remora.cf_flux_trend, whose trend needs the flux level 1 stored in its
+# step before the regrid.
 foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
-             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow)
+             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow Channel_Test_3L_remake_trend)
     set(finest 1)
     if(name MATCHES "3L")
         set(finest 2)

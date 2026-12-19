@@ -497,6 +497,10 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | grow                            |          |                                                         |
 |                                 |          | regrid that remakes level 1                             |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with ``remora.cf_flux_trend``, whose  |
+| trend                           |          |                                                         |
+|                                 |          | trend needs the flux level 1 stored before the regrid   |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_regrid\_        | 20 60 10 | a level-2 patch that grows partway through stays close  |
 | grow                            |          |                                                         |
 |                                 |          | to a run with the larger patch from the start           |

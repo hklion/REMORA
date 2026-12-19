@@ -99,12 +99,7 @@ REMORA::register_coarse_data (int lev, Real time, Real dt_lev)
     BL_PROFILE("REMORA::register_coarse_data()");
     // At the end of Advance, once the new state is valid. The parent completes its whole
     // step before any child substep, so {t_old, t_new} brackets every time the child asks for.
-    if (lev >= finest_level) {
-        // This step's flux is not stored, so if a finer level appears later, the flux left by
-        // an earlier one is not that of the step before
-        Dubar_fresh[lev] = 1;
-        return;
-    }
+    if (lev >= finest_level) { return; }
 
     // The finer level's cached coarse-fine fills were made from the state replaced here
     if (int(cf_crse_gen.size()) <= lev) { cf_crse_gen.resize(lev+1, 0); }

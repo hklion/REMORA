@@ -774,9 +774,9 @@ public:
     /** \brief see vec_Dvbar_old (2D) */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Dvbar_new;
     /** \brief per level, whether vec_Dubar_new and vec_Dvbar_new hold no previous step's flux
-     *         (just allocated, no finer level to store it for, or a restart from a checkpoint
-     *         without them), so the next
-     *         store_2d_flux sets the old snapshot to the new one instead of to that zero */
+     *         (just allocated, its finer level removed, or a restart from a checkpoint without
+     *         them), so the next store_2d_flux sets the old snapshot to the new one instead of
+     *         to that zero */
     amrex::Vector<int> Dubar_fresh;
     /** \brief per level, the time steps over which vec_Dubar_new and vec_Dubar_old are averages */
     amrex::Vector<amrex::Real> Dubar_dt, Dubar_dt_old;
