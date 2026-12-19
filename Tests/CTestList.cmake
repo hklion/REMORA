@@ -812,6 +812,11 @@ compose_test_input(Channel_Test_mixing_plot_vars Channel_Test)
 add_test_extrema(Channel_Test_mixing_plot_vars "remora_exec" "plt00000" 1e-12
     Akv 1.0e-4 2.0e-4  Akt 5.0e-5 1.0e-4  tke 1.0e-5 1.0e-5  gls 2.0e-6 2.0e-6)
 add_test_r(DoubleGyre                   "remora_exec" "plt00010")
+# Walls on all sides, one box against six: the wall conditions fill every ghost face of the 2D
+# velocities, so the exchange after them is skipped and the answer must not depend on the layout
+add_test_layout(DoubleGyre_layout DoubleGyre "remora_exec" "plt00010" "none"
+                "amr.max_grid_size=256"
+                "amr.max_grid_size_x=27 amr.max_grid_size_y=54 amr.blocking_factor=1")
 # Walls on all sides, one box against six, with the 2D velocities not exchanged after their
 # boundary conditions on the fast steps (remora.cf_set_2d_bcs = 0): the barotropic fluxes
 # on the box edges along a wall must still come out the same in every layout
@@ -895,6 +900,26 @@ add_test_extrema(DoublyPeriodic_KPP_nonlocal_salt "remora_exec" "plt00004" 3e-4
 compose_test_input(DoublyPeriodic_KPP_ML_regrid DoublyPeriodic)
 add_test_extrema(DoublyPeriodic_KPP_ML_regrid "remora_exec" "plt00008" 1e-12
     x_velocity 0 0  y_velocity 0 0  z_velocity 0 0)
+# A uniform current that turns in time, over a flat bottom: the vertical velocity is exactly zero.
+# A subcycled patch disturbs it, by 7e-4 m/s if the parent's barotropic flux is held over its step.
+# With remora.cf_flux_trend it must stay below 1.5e-4 m/s.
+compose_test_input(DoublyPeriodic_ML_flux_trend DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_ML_flux_trend "remora_exec" "plt00021" 1.5e-4  z_velocity 0 0)
+# The trend needs the previous step's flux, which a restart must take from the checkpoint
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_restart
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_restart_exact(DoublyPeriodic_ML_flux_trend_restart "remora_exec" "plt00021" "chk00010")
+# The step after a refined level comes back has no previous flux to take a trend from, so it must
+# hold the flux, as without the option
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_return
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_r_selfcompare(DoublyPeriodic_ML_flux_trend_return "remora_exec" "plt00012"
+    "remora.cf_flux_trend=0" "remora.cf_flux_trend=1")
+# Imposed on the first fast step alone, the trend would change the transport
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_schedule_abort
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_abort(DoublyPeriodic_ML_flux_trend_schedule_abort "remora_exec"
+    "remora.cf_flux_trend needs remora.cf_set_2d_bcs = 1 or remora.cf_impose_flux = 1")
 # An analytic grid's x_rho starts at prob_lo, where the problem places its cells: the bathymetry,
 # a function of x_rho, gives the initial volume computed from the closed form in the input.
 compose_test_input(BoundaryLayer_prob_lo_coords BoundaryLayer)
@@ -1039,9 +1064,11 @@ add_test_restart(Channel_Test_ML_seam_subcycle_restart "remora_exec" "plt00010" 
 # patch stops one coarse cell short of its own periodic image, where a coarse-fine ghost cell
 # and the cell it wraps to differ. In Channel_Test_3L_remake_grow level 2 grows to a wall at
 # that regrid in all three runs, and in the restarted ones its new cells read the ghost cells
-# beyond the wall of level 1, which the same regrid remakes.
+# beyond the wall of level 1, which the same regrid remakes. Channel_Test_3L_remake_trend is
+# the subcycled one with remora.cf_flux_trend, whose trend needs the flux level 1 stored in its
+# step before the regrid.
 foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
-             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow)
+             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow Channel_Test_3L_remake_trend)
     set(finest 1)
     if(name MATCHES "3L")
         set(finest 2)
@@ -1078,6 +1105,13 @@ add_test_r_selfcompare(Channel_Test_3L_regrid_return "remora_exec" "plt00008" ""
 compose_test_input(Channel_Test_3L_regrid_return_new Channel_Test_ML_seam Channel_Test_3L_regrid_return)
 add_test_r_selfcompare(Channel_Test_3L_regrid_return_new "remora_exec" "plt00008" ""
                        "remora.seam.start_time=1e6 remora.inner.start_time=1e6" 2e-3)
+# A level made again takes the earlier right-hand sides of its momentum equations from the
+# coarser level. In a uniform current they must give the coarse flow exactly, which they do only
+# if each comes from the coarse right-hand side of the same step: the vertical velocity is
+# 2e-7 m/s when every one is the coarse level's latest.
+compose_test_input(DoublyPeriodic_ML_regrid_return DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_ML_regrid_return "remora_exec" "plt00010" 1e-12
+    z_velocity 0 0)
 # In lockstep a level reads its parent's barotropic fields partway through each step, and the
 # two levels order their time levels by the parity of their step counts. A level made at a
 # parent step of the other parity must read them reordered. The first step of a new level
@@ -1127,7 +1161,14 @@ add_test_conservation(DogboneAnalytic_ML_conservation_cons DogboneAnalytic_ML_su
                       "remora.max_step=20 remora.cf_fill_all_kcomp=0 remora.cf_time_interp_zeta=0"
                       volume 1e-8 below)
 
-# The must-drift control for both volume lanes above, and the assertion behind the lockstep
+# With the parent's flux imposed on the transport itself, the fine level's transport through the
+# interface is the parent's to roundoff only if the trend of remora.cf_flux_trend averages to zero
+# over the parent's step.
+add_test_conservation(DogboneAnalytic_ML_conservation_trend DogboneAnalytic_ML_subcycle "remora_exec"
+                      "remora.max_step=20 remora.cf_flux_trend=1 remora.cf_impose_flux=1"
+                      volume 1e-11 below)
+
+# The must-drift control for the volume lanes above, and the assertion behind the lockstep
 # figure they are quoted against. Lockstep interpolates the parent's ubar at the interface
 # instead of imposing its fast-time-averaged flux -- its shared barotropic loop leaves DU_avg2
 # still accumulating when a child needs it -- and volume drifts 2.0e-6, two orders past the
@@ -1468,6 +1509,19 @@ if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     add_test_restart_layout(IdealMiniGrid_ML_restart_layout "remora_exec" "plt00010" "chk00005"
                             "chk00010" "amr.max_grid_size=4"
                             "amr.max_grid_size_x=8 amr.max_grid_size_y=4" 0 "Remaking level 1")
+
+    # The corner coordinates of a refined patch on a periodic edge must not depend on how level 0
+    # is split into boxes. A ghost node on the edge that a neighbouring box holds as a valid node
+    # must keep that box's value, not take the periodic image of the far edge. The first run
+    # splits level 0 along x only, so no box face meets the periodic edge; on two ranks the
+    # default layout would split it along y, as the second run does.
+    if (NCMPIDIFF_EXE AND NCMPIDUMP_EXE)
+        compose_test_input_from_file(IdealMiniGrid_periodic_seam ${IDEALMINIGRID_BASE})
+        link_remora_data(IdealMiniGrid IdealMiniGrid_periodic_seam runA runB)
+        add_test_nc_layout(IdealMiniGrid_periodic_seam IdealMiniGrid_periodic_seam "remora_exec"
+                           "idmini_seam_his_d02.nc" "amr.max_grid_size_x=6"
+                           "amr.max_grid_size_y=8")
+    endif ()
 elseif (REMORA_ENABLE_PNETCDF)
     message(STATUS "REMORA_DATA_DIR does not hold IdealMiniGrid; skipping the IdealMiniGrid tests")
 endif ()

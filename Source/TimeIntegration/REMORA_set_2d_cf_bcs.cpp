@@ -93,11 +93,15 @@ void group_average_faces (MultiFab& mf, const iMultiFab& mask, int set_mask, int
  * interpolate.
  *
  * @param[in] lev            level of refinement
+ * @param[in] dt_lev         baroclinic time step just taken at level
  */
 void
-REMORA::store_2d_flux (int lev)
+REMORA::store_2d_flux (int lev, Real dt_lev)
 {
     BL_PROFILE("REMORA::store_2d_flux()");
+    Dubar_dt_old[lev] = Dubar_dt[lev];
+    Dubar_dt[lev] = dt_lev;
+
     // The previous step's end-of-step value is this step's start-of-step value: DU_avg2 is
     // accumulated during a step and only meaningful once it is over.
     MultiFab::Copy(*vec_Dubar_old[lev], *vec_Dubar_new[lev], 0, 0, 1,
@@ -146,12 +150,13 @@ REMORA::store_2d_flux (int lev)
 
     // With no previous step's flux -- the first step, after the level was (re)made, or after a
     // restart from a checkpoint without it -- extrapolate rather than leave old at the zero it
-    // was initialised with. Only remora.time_interp_flux reads old at all.
+    // was initialised with. Only remora.time_interp_flux and remora.cf_flux_trend read old.
     if (Dubar_fresh[lev]) {
         MultiFab::Copy(*vec_Dubar_old[lev], *vec_Dubar_new[lev], 0, 0, 1,
                        vec_Dubar_new[lev]->nGrowVect());
         MultiFab::Copy(*vec_Dvbar_old[lev], *vec_Dvbar_new[lev], 0, 0, 1,
                        vec_Dvbar_new[lev]->nGrowVect());
+        Dubar_dt_old[lev] = dt_lev;
         Dubar_fresh[lev] = 0;
     }
 }
@@ -167,15 +172,16 @@ REMORA::store_2d_flux (int lev)
  * generation, the time or the layout changes. remora.cf_2d_fill_cache = 0 makes it on every
  * call, and 2 makes it afresh on every reuse as well and aborts if it differs.
  *
- * @param[in] lev   level of refinement
- * @param[in] time  simulation time to interpolate the parent's flux to
- * @return the u- and v-face fluxes, valid until the next call for this level
+ * @param[in   ] lev    level of refinement
+ * @param[in   ] time   simulation time to interpolate the parent's flux to
+ * @param[inout] store  where the result is kept, per level
+ * @return the u- and v-face fluxes, valid until the next call for this level and store
  */
 std::pair<const MultiFab*, const MultiFab*>
-REMORA::cf_interface_flux (int lev, Real time)
+REMORA::cf_interface_flux_at (int lev, Real time, Vector<CFInterfaceFlux>& store)
 {
-    if (int(cf_iface_flux.size()) <= lev) { cf_iface_flux.resize(lev+1); }
-    CFInterfaceFlux& c = cf_iface_flux[lev];
+    if (int(store.size()) <= lev) { store.resize(lev+1); }
+    CFInterfaceFlux& c = store[lev];
     const long gen = (int(cf_crse_gen.size()) >= lev) ? cf_crse_gen[lev-1] : -1;
 
     const MultiFab& du = *vec_Dubar_new[lev];
@@ -241,6 +247,103 @@ REMORA::cf_interface_flux (int lev, Real time)
 }
 
 /**
+ * The parent's barotropic flux on this level's interface faces at one fast step. Without
+ * cf_flux_trend it is the same for all the fast steps of a step. With it, the flux is linear in
+ * time, so it is formed at the two ends of the step and combined here, without communication.
+ * frac exceeds 1 on the last fast steps, which run past the end of the step.
+ *
+ * @param[in] lev   level of refinement
+ * @param[in] time  simulation time at the start of this level's step
+ * @param[in] frac  time of the fast step, as a fraction of this level's step
+ * @return the u- and v-face fluxes, valid until the next call for this level
+ */
+std::pair<const MultiFab*, const MultiFab*>
+REMORA::cf_interface_flux (int lev, Real time, Real frac)
+{
+    const auto start = cf_interface_flux_at(lev, time, cf_iface_flux);
+    if (!cf_flux_trend) { return start; }
+    const auto end = cf_interface_flux_at(lev, t_new[lev], cf_iface_flux_end);
+
+    if (int(cf_iface_flux_now.size()) <= lev) { cf_iface_flux_now.resize(lev+1); }
+    CFInterfaceFlux& c = cf_iface_flux_now[lev];
+    const CFInterfaceFlux& s = cf_iface_flux[lev];
+
+    const bool same_layout = c.u && c.u->boxArray() == start.first->boxArray()
+                          && c.u->DistributionMap() == start.first->DistributionMap();
+    if (!same_layout) {
+        c.u = std::make_unique<MultiFab>(start.first->boxArray(),
+                                         start.first->DistributionMap(), 1, 0);
+        c.v = std::make_unique<MultiFab>(start.second->boxArray(),
+                                         start.second->DistributionMap(), 1, 0);
+    } else if (cf_2d_fill_cache > 0 && c.gen == s.gen && c.reg_u == s.reg_u
+               && c.reg_v == s.reg_v && c.time == time && c.frac == frac) {
+        return {c.u.get(), c.v.get()};
+    }
+
+    MultiFab::LinComb(*c.u, one-frac, *start.first , 0, frac, *end.first , 0, 0, 1, 0);
+    MultiFab::LinComb(*c.v, one-frac, *start.second, 0, frac, *end.second, 0, 0, 1, 0);
+    c.gen   = s.gen;
+    c.reg_u = s.reg_u;
+    c.reg_v = s.reg_v;
+    c.time  = time;
+    c.frac  = frac;
+    return {c.u.get(), c.v.get()};
+}
+
+/**
+ * Centroid in time of the weights with which advance_2d averages the fast steps' fluxes into
+ * DU_avg2, as a fraction of the baroclinic step: the average of a flux linear in time is its
+ * value there. The weights are those of cff2_wt in advance_2d. A predictor averages the flux at
+ * the start of its fast step, a corrector the one at the end.
+ */
+Real
+REMORA::flux_avg2_centroid () const
+{
+    const Vector<Real>& w = vec_weight2;
+    Real centroid = w[0];
+    for (int m = 1; m <= nfast; ++m) {
+        centroid += Real(m) * (Real(8.0)*w[m] - w[m+1]) / Real(12.0);
+        if (m < nfast) { centroid += Real(m+1) * Real(5.0)/Real(12.0)*w[m]; }
+    }
+    return centroid / Real(ndtfast);
+}
+
+/**
+ * Register this level's barotropic flux for the finer level as a linear function of time: its
+ * average over the step just taken, plus the rate of change since the previous step's average
+ * times the time from a reference point. The reference point is the mean over the finer level's
+ * steps of the times their averages DU_avg2 represent, so the trend adds nothing to the
+ * transport through the interface over the step.
+ *
+ * @param[in   ] lev       level of refinement
+ * @param[in   ] time      simulation time at start of the step just taken
+ * @param[in   ] dt_lev    baroclinic time step at level
+ * @param[inout] patcher   fill patcher of the finer level to register with
+ * @param[in   ] flux_old  flux per unit edge length averaged over the previous step
+ * @param[in   ] flux_new  flux per unit edge length averaged over the step just taken
+ */
+void
+REMORA::register_flux_trend (int lev, Real time, Real dt_lev, REMORAFillPatcher& patcher,
+                             const MultiFab& flux_old, const MultiFab& flux_new)
+{
+    BL_PROFILE("REMORA::register_flux_trend()");
+    const Real nsub     = Real(nsubsteps[lev+1]);
+    const Real centroid = flux_avg2_centroid();
+    const Real ref      = (Real(0.5) * (nsub - one) + centroid) / nsub;
+    // Change over this step: the time between the two averages depends on both steps' lengths
+    const Real change   = dt_lev / (centroid * dt_lev + (one - centroid) * Dubar_dt_old[lev]);
+    const Real c_start  = -ref * change;
+    const Real c_end    = (one - ref) * change;
+
+    const IntVect ng = flux_new.nGrowVect();
+    MultiFab flux_start(flux_new.boxArray(), flux_new.DistributionMap(), 1, ng);
+    MultiFab flux_end  (flux_new.boxArray(), flux_new.DistributionMap(), 1, ng);
+    MultiFab::LinComb(flux_start, one+c_start, flux_new, 0, -c_start, flux_old, 0, 0, 1, ng);
+    MultiFab::LinComb(flux_end  , one+c_end  , flux_new, 0, -c_end  , flux_old, 0, 0, 1, ng);
+    patcher.RegisterCoarseData({&flux_start, &flux_end}, {time, time + dt_lev});
+}
+
+/**
  * Set the normal barotropic velocity on this level's coarse-fine interface from the parent's
  * time-averaged mass flux, as ROMS does in put_refine2d (nesting.F):
  *
@@ -261,9 +364,10 @@ REMORA::cf_interface_flux (int lev, Real time)
  * @param[in] time           simulation time to interpolate the parent's flux to
  * @param[in] know           zeta time component to take the sea surface height from
  * @param[in] knew           ubar/vbar time component to set
+ * @param[in] frac           time of component knew, as a fraction of this level's step
  */
 void
-REMORA::set_2d_cf_bcs (int lev, Real time, int know, int knew)
+REMORA::set_2d_cf_bcs (int lev, Real time, int know, int knew, Real frac)
 {
     if (lev == 0 || cf_set_width < 0) { return; }
 
@@ -274,7 +378,7 @@ REMORA::set_2d_cf_bcs (int lev, Real time, int know, int knew)
     // these faces are interior and the barotropic solver rewrites them.
     const int set_mask = FPr_Dubar[lev-1].GetSetMaskVal();
 
-    const auto [pu, pv] = cf_interface_flux(lev, time);
+    const auto [pu, pv] = cf_interface_flux(lev, time, frac);
     const MultiFab& Dubar_cf = *pu;
     const MultiFab& Dvbar_cf = *pv;
 
@@ -415,9 +519,10 @@ REMORA::set_2d_cf_bcs (int lev, Real time, int know, int knew)
  * @param[in]     time      simulation time to interpolate the parent's flux to
  * @param[inout]  mf_DUon   barotropic u-flux
  * @param[inout]  mf_DVom   barotropic v-flux
+ * @param[in]     frac      time of the fluxes, as a fraction of this level's step
  */
 void
-REMORA::set_2d_cf_flux (int lev, Real time, MultiFab& mf_DUon, MultiFab& mf_DVom)
+REMORA::set_2d_cf_flux (int lev, Real time, MultiFab& mf_DUon, MultiFab& mf_DVom, Real frac)
 {
     if (lev == 0 || cf_set_width < 0) { return; }
 
@@ -425,7 +530,7 @@ REMORA::set_2d_cf_flux (int lev, Real time, MultiFab& mf_DUon, MultiFab& mf_DVom
 
     const int set_mask = FPr_Dubar[lev-1].GetSetMaskVal();
 
-    const auto [pu, pv] = cf_interface_flux(lev, time);
+    const auto [pu, pv] = cf_interface_flux(lev, time, frac);
     const MultiFab& Dubar_cf = *pu;
     const MultiFab& Dvbar_cf = *pv;
 

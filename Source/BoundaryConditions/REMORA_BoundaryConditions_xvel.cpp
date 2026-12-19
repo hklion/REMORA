@@ -49,6 +49,20 @@ void REMORAPhysBCFunct::impose_xvel_bcs (const Array4<Real>& dest_arr, const Box
     Array4<const Real> calc_arr = calc_arr_in.ok() ? calc_arr_in : Array4<const Real>(dest_arr);
 
     Box dest_arr_box = growHi(convert(Box(dest_arr),IntVect(1,0,0)),0,-1);
+    // The conditions on a domain face leave out the box's outermost ghost rows when they read the
+    // rows on either side. The others fill them, so that every box holds the same value there,
+    // except beyond a non-periodic side, where those cells are not filled yet and the pass along
+    // that side overwrites them.
+    const auto face_region = [=] (Box face, int type) {
+        if (type != REMORABCType::ext_dir && type != REMORABCType::foextrap) {
+            face.grow(1,-1);
+        } else if (!is_periodic_in_y) {
+            if (face.smallEnd(1) < dom_lo.y) { face.growLo(1,-1); }
+            if (face.bigEnd(1) > dom_hi.y) { face.growHi(1,-1); }
+        }
+        return face & dest_arr_box;
+    };
+
     // First do all ext_dir bcs
     if (!is_periodic_in_x or bccomp == BCVars::foextrap_bc(m_ncons))
     {
@@ -58,7 +72,7 @@ void REMORAPhysBCFunct::impose_xvel_bcs (const Array4<Real>& dest_arr, const Box
         Box bx_xhi_face(bx); bx_xhi_face.setSmall(0,dom_hi.x+1); bx_xhi_face.setBig(0,dom_hi.x+1);
         ParallelFor(
             // We only set the values on the domain faces themselves if EXT_DIR or actual outflow
-            grow(bx_xlo_face,IntVect(0,-1,0)) & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+            face_region(bx_xlo_face,bcr.lo(0)), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
                 if (bcr.lo(0) == REMORABCType::ext_dir) {
                     dest_arr(i,j,k) = bc_extdir_vals_ptr[bccomp+n][0]*msku(i,j,0);
                 } else if (bcr.lo(0) == REMORABCType::foextrap) {
@@ -92,7 +106,7 @@ void REMORAPhysBCFunct::impose_xvel_bcs (const Array4<Real>& dest_arr, const Box
             });
             // We only set the values on the domain faces themselves if EXT_DIR or actual outflow
         ParallelFor(
-            grow(bx_xhi_face,IntVect(0,-1,0)) & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+            face_region(bx_xhi_face,bcr.hi(0)), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
                 if (bcr.hi(0) == REMORABCType::ext_dir) {
                     dest_arr(i,j,k) = bc_extdir_vals_ptr[bccomp+n][3]*msku(i,j,0);
                 } else if (bcr.hi(0) == REMORABCType::foextrap) {

@@ -70,7 +70,7 @@ remora.Zob = 0.002
 # type=Real; method=queryAdd
 remora.Zos = 0.002
 
-# Constant humidity [fraction or kg/kg]
+# Constant humidity [fraction or g/kg]
 # type=Real; method=queryAdd
 remora.air_humidity = 0.776
 
@@ -1381,6 +1381,18 @@ remora.uwind = <UNKNOWN_DEFAULT>
 # verbosity of REMORA functions
 # type=int; method=queryAdd
 remora.v = 0
+
+# Courant limit for the explicit part: tracers
+# type=Real; method=queryAdd
+remora.vert_adv_cu_max = <UNKNOWN_DEFAULT>
+
+# Courant limit for the explicit part: u and v
+# type=Real; method=queryAdd
+remora.vert_adv_cu_max_uv = <UNKNOWN_DEFAULT>
+
+# Adaptive implicit vertical advection, as ucla-roms (omega.F): the part of W that would push the Courant number past cu_max is advected implicitly. Tracers take cu_max = 1 by default. Momentum is stepped with AB3, whose explicit limit is tighter, so it takes half that.
+# type=bool; method=queryAdd
+remora.vert_adv_implicit = <UNKNOWN_DEFAULT>
 
 # Vertical mixing type. ``analytic`` function is specified in ``prob.cpp``. ``kpp`` is experimental; see :ref:`sec:VerticalMixing`.
 # type=string; method=queryAdd

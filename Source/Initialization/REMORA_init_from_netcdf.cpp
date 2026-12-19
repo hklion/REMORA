@@ -7,6 +7,7 @@
 #include <REMORA_prob_common.H>
 #include <REMORA_DataStruct.H>
 #include <REMORA_PeriodicImage.H>
+#include <REMORA_NonperiodicGeometry.H>
 
 using namespace amrex;
 
@@ -852,17 +853,9 @@ REMORA::init_grid_vars_from_netcdf (int lev)
     vec_pm[lev]->FillBoundary(geom[lev].periodicity());
     vec_pn[lev]->FillBoundary(geom[lev].periodicity());
 
-    vec_xr[lev]->FillBoundary(geom[lev].periodicity());
-    vec_yr[lev]->FillBoundary(geom[lev].periodicity());
-    vec_xu[lev]->FillBoundary(geom[lev].periodicity());
-    vec_yu[lev]->FillBoundary(geom[lev].periodicity());
-    vec_xv[lev]->FillBoundary(geom[lev].periodicity());
-    vec_yv[lev]->FillBoundary(geom[lev].periodicity());
-    vec_xp[lev]->FillBoundary(geom[lev].periodicity());
-    vec_yp[lev]->FillBoundary(geom[lev].periodicity());
-    if (vec_lonp[lev] != nullptr) {
-        vec_lonp[lev]->FillBoundary(geom[lev].periodicity());
-        vec_latp[lev]->FillBoundary(geom[lev].periodicity());
+    for (auto* vec : { &vec_xr, &vec_yr, &vec_xu, &vec_yu, &vec_xv, &vec_yv, &vec_xp, &vec_yp,
+                       &vec_lonp, &vec_latp }) {
+        if ((*vec)[lev] != nullptr) { fill_coordinate_ghost_cells(*(*vec)[lev], geom[lev]); }
     }
 
     extrapolate_metric_to_physical_boundaries(*vec_pm[lev], geom[lev]);

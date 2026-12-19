@@ -49,6 +49,20 @@ void REMORAPhysBCFunct::impose_yvel_bcs (const Array4<Real>& dest_arr, const Box
     Array4<const Real> calc_arr = calc_arr_in.ok() ? calc_arr_in : Array4<const Real>(dest_arr);
 
     Box dest_arr_box = growHi(convert(Box(dest_arr),IntVect(0,1,0)),1,-1);
+    // The conditions on a domain face leave out the box's outermost ghost rows when they read the
+    // rows on either side. The others fill them, so that every box holds the same value there,
+    // except beyond a non-periodic side, where those cells are not filled yet and the pass along
+    // that side overwrites them.
+    const auto face_region = [=] (Box face, int type) {
+        if (type != REMORABCType::ext_dir && type != REMORABCType::foextrap) {
+            face.grow(0,-1);
+        } else if (!is_periodic_in_x) {
+            if (face.smallEnd(0) < dom_lo.x) { face.growLo(0,-1); }
+            if (face.bigEnd(0) > dom_hi.x) { face.growHi(0,-1); }
+        }
+        return face & dest_arr_box;
+    };
+
     // First do all ext_dir bcs
     if (!is_periodic_in_x or bccomp == BCVars::foextrap_bc(m_ncons))
     {
@@ -113,7 +127,7 @@ void REMORAPhysBCFunct::impose_yvel_bcs (const Array4<Real>& dest_arr, const Box
 
         ParallelFor(
             // We only set the values on the domain faces themselves if EXT_DIR or outflow
-            grow(bx_ylo_face,IntVect(-1,0,0)) & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+            face_region(bx_ylo_face,bcr.lo(1)), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
                 if (bcr.lo(1) == REMORABCType::ext_dir) {
                     dest_arr(i,j,k) = bc_extdir_vals_ptr[bccomp+n][1]*mskv(i,j,0);
                 } else if (bcr.lo(1) == REMORABCType::foextrap) {
@@ -147,7 +161,7 @@ void REMORAPhysBCFunct::impose_yvel_bcs (const Array4<Real>& dest_arr, const Box
             });
         ParallelFor(
             // We only set the values on the domain faces themselves if EXT_DIR or outflow
-            grow(bx_yhi_face,IntVect(-1,0,0)) & dest_arr_box, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
+            face_region(bx_yhi_face,bcr.hi(1)), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) {
                 if (bcr.hi(1) == REMORABCType::ext_dir) {
                     dest_arr(i,j,k) = bc_extdir_vals_ptr[bccomp+n][4]*mskv(i,j,0);
                 } else if (bcr.hi(1) == REMORABCType::foextrap) {

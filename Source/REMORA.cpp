@@ -2853,6 +2853,10 @@ REMORA::ReadParameters ()
 
     // See set_2d_cf_bcs. Only has an effect when remora.do_substep = 1.
     pp.queryAdd("time_interp_flux", time_interp_flux);
+    pp.queryAdd("cf_flux_trend", cf_flux_trend);
+    if (time_interp_flux && cf_flux_trend) {
+        amrex::Abort("remora.time_interp_flux and remora.cf_flux_trend cannot both be on");
+    }
 
     // Tracer flux correction at the coarse-fine interface. Needs remora.do_substep and
     // two-way coupling to do anything.
@@ -2865,6 +2869,10 @@ REMORA::ReadParameters ()
     // Diagnostics; see the declarations in REMORA.H.
     pp.queryAdd("cf_fill_vel_after", cf_fill_vel_after);
     pp.queryAdd("cf_set_2d_bcs", cf_set_2d_bcs);
+    if (cf_flux_trend && cf_set_2d_bcs != 1 && !cf_impose_flux) {
+        // Imposed on the first fast step alone, the trend would not average to zero
+        amrex::Abort("remora.cf_flux_trend needs remora.cf_set_2d_bcs = 1 or remora.cf_impose_flux = 1");
+    }
     pp.queryAdd("cf_avgdown_bar", cf_avgdown_bar);
     pp.queryAdd("cf_fill_all_kcomp", cf_fill_all_kcomp);
     pp.queryAdd("cf_time_interp_zeta", cf_time_interp_zeta);
