@@ -1744,6 +1744,14 @@ public:
     amrex::MultiFab& coarse_for_interp (int crse_lev, amrex::MultiFab& crse,
                                         amrex::MultiFab& scratch, bool reuse = false);
 
+    /** \brief whether, in lockstep, components 0 and 1 of the barotropic fields of level lev
+     *         and its parent hold each other's fast steps */
+    bool lockstep_bar_slots_swapped (int lev) const;
+
+    /** \brief the parent's ubar, vbar or zeta, ordered as level lev orders its components */
+    amrex::MultiFab& coarse_bar_slots (int lev, amrex::MultiFab& crse,
+                                       amrex::MultiFab& scratch) const;
+
     /** \brief Exchange the ghost cells of coarse data a fill reads, once per freeze of the
      *         level when reuse is set */
     void exchange_coarse (int crse_lev, amrex::MultiFab& crse, bool reuse);

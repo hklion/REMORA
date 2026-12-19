@@ -1078,6 +1078,14 @@ add_test_r_selfcompare(Channel_Test_3L_regrid_return "remora_exec" "plt00008" ""
 compose_test_input(Channel_Test_3L_regrid_return_new Channel_Test_ML_seam Channel_Test_3L_regrid_return)
 add_test_r_selfcompare(Channel_Test_3L_regrid_return_new "remora_exec" "plt00008" ""
                        "remora.seam.start_time=1e6 remora.inner.start_time=1e6" 2e-3)
+# In lockstep a level reads its parent's barotropic fields partway through each step, and the
+# two levels order their time levels by the parity of their step counts. A level made at a
+# parent step of the other parity must read them reordered. The first step of a new level
+# leaves 2.6e-7 m/s of vertical velocity in this uniform current; reading the wrong time level
+# leaves 2.9e-5.
+compose_test_input(DoublyPeriodic_ML_regrid_parity DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_ML_regrid_parity "remora_exec" "plt00006" 3e-6
+    z_velocity 0 0)
 # A restart whose first regrid enlarges a subcycled level must continue the run bitwise. The
 # new cells are interpolated in time between level 0's last two steps, at times the checkpoint
 # does not store.
