@@ -32,9 +32,11 @@ struct SetCFFace
                               h(i   ,j   ,0,0) + zeta(i   ,j   ,0,know));
         if (D <= zero) { return; }
 
-        // D is positive here. The floor keeps the division valid where an optimized CPU build
-        // evaluates this on faces that return above, with zeros loaded in place of their values.
-        vel(i,j,0,knew) = Dflux(i,j,0) / amrex::max(D, std::numeric_limits<Real>::min())
+        // D is positive here. An optimized CPU build may evaluate this on faces that return
+        // above too, with zeros loaded in place of their values. Flooring |D| keeps the division
+        // valid there without turning a negative D into a tiny divisor that would overflow.
+        vel(i,j,0,knew) = Dflux(i,j,0)
+                        / amrex::max(amrex::Math::abs(D), std::numeric_limits<Real>::min())
                         * msk(i,j,0);
     }
 };
