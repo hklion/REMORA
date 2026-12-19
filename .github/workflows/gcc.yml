@@ -32,7 +32,7 @@ jobs:
             - "!Exec/Generic/inputs_generic"
 
   library:
-    name: GNU@9.3 C++20 Release
+    name: GNU@9.3 C++20 Debug
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
@@ -91,7 +91,12 @@ jobs:
         export return=$(tail -n 1 ${{runner.workspace}}/build-output-warnings.txt | awk '{print $2}')
         exit ${return}
 
+    # Debug, for its array bounds checks, AMREX_ASSERT and NaN-filled new arrays, on the
+    # tests labelled "debug": small cases chosen to reach each part of the code. The full
+    # suite runs in Release in the PnetCDF and Windows jobs. This job builds without PnetCDF,
+    # so it also catches build problems that show up only without it. The job's name is a
+    # required check in the development ruleset: rename the two together.
     - name: CMake Tests # see file REMORA/Tests/CTestList.cmake
       run: |
-        ctest -L regression -VV
+        ctest -L debug -VV
       working-directory: ${{runner.workspace}}/REMORA/build

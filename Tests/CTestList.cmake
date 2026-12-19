@@ -52,7 +52,9 @@ macro(setup_test)
 
     # Set some default runtime options for all tests in this category
     # Validate the land/sea masks everywhere in the suite; it is off by default at run time.
-    set(RUNTIME_OPTIONS "remora.check_mask_consistency=true")
+    # Fill every new array with NaN, as a Debug build does, so a Release run that reads a value
+    # nobody set also shows NaN in its output instead of whatever the memory held.
+    set(RUNTIME_OPTIONS "remora.check_mask_consistency=true fab.do_initval=1")
 
 endmacro(setup_test)
 
@@ -1884,3 +1886,55 @@ add_test_r_selfdiffer(Advection_ML_conservation_vert_adv_implicit "remora_exec" 
     "remora.max_step=20 remora.plot_int=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=false"
     "remora.max_step=20 remora.plot_int=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02"
     CONSERVATION tracer 1e-10 below)
+#=============================================================================
+# The "debug" list: the tests the Debug CI job runs (ctest -L debug). The full suite runs in
+# Release; Debug adds array bounds checks, AMREX_ASSERT and NaN-filled new arrays, which find
+# a kernel reading outside its box or a value nobody set. So the list is chosen for which
+# code it reaches, not for physics: small, short cases, at least one per part of the code.
+# Keep it to about 10 minutes of tests in Debug, and add a short case when new code is not
+# reached by any test here.
+#=============================================================================
+set(DEBUG_TESTS
+    # Stepping, advection, EOS and bottom drag
+    Seamount DoublyPeriodic Upwelling Channel_Test DoubleGyre BoundaryLayer DogboneAnalytic
+    Upwelling_NLEOS Upwelling_qdrag Upwelling_logdrag
+    # GLS and MY25
+    Upwelling_GLS GLS_correction_bounds GLS_correction_cap GLS_correction_cap_disabled
+    GLS_correction_solve GLS_correction_predictor GLS_regrid_lockstep GLS_regrid_subcycle
+    GLS_MY25_layout GLS_Seamount_layout
+    # KPP
+    BoundaryLayer_KPP_ri_splines BoundaryLayer_KPP_ri_horavg BoundaryLayer_KPP_ri_veravg
+    BoundaryLayer_KPP_ddmix BoundaryLayer_KPP_surface_layer BoundaryLayer_KPP_nonlocal
+    BoundaryLayer_KPP_shapiro BoundaryLayer_KPP_tiled Upwelling_KPP_convection
+    Channel_Test_KPP_bottom_layer
+    # Biology
+    Upwelling_ECB Seamount_Fennel_tiled Upwelling_Fennel_hires_init_ic
+    # Surface fluxes and shortwave
+    Advection_sw_penetration Advection_wind_minus_current
+    # Boundary conditions
+    BC_per_variable BC_symmetry
+    # Multilevel: lockstep, subcycled, interpolation, refluxing, three levels, the CF cache
+    DogboneAnalytic_MLvel DogboneAnalytic_MLquad DogboneAnalytic_ML_subcycle
+    DogboneAnalytic_ML_conservation_lockstep DogboneAnalytic_ML_conservation
+    Seamount_ML_uniform_salt Advection_3L_fixed_dt_warning
+    DogboneAnalytic_MLvel_cf_fill_cache_check Channel_Test_ML_seam
+    # Restart
+    BoundaryLayer_KPP_restart DogboneAnalytic_maskring_restart GLS_adaptive_restart_lockstep
+    GLS_adaptive_restart_subcycle DogboneAnalytic_drop_restart Upwelling_ECB_restart
+    # Land masks, layout and dry boxes
+    DogboneAnalytic_maskring DogboneAnalytic_maskring_mgs8 DogboneAnalytic_MLdryface
+    DogboneAnalytic_MLmask_boxwater DogboneAnalytic_MLmask_boxland DogboneAnalytic_MLcoastskip
+    DogboneAnalytic_MLmaskring_periodic DogboneAnalytic_MLmask_rr2
+    # High-resolution bathymetry and initial state
+    Seamount_hires_init DogboneAnalytic_hires_init_zeta Channel_Test_hires DogboneAnalytic_MLhires
+)
+# Registered only without PnetCDF, which the Debug job builds without
+if (NOT REMORA_ENABLE_PNETCDF)
+    list(APPEND DEBUG_TESTS TidalBoundary_no_pnetcdf_abort)
+endif ()
+foreach (test ${DEBUG_TESTS})
+    if (NOT TEST ${test})
+        message(FATAL_ERROR "The debug list names ${test}, which is not a test")
+    endif ()
+    set_property(TEST ${test} APPEND PROPERTY LABELS debug)
+endforeach ()
