@@ -1240,33 +1240,30 @@ The half values are in the top and bottom cells, whose surface and bottom w-leve
 Implicit vertical advection tests
 ---------------------------------
 
-These cover **remora.vert_adv_implicit**. Courant limits of 0.02 (**remora.vert_adv_cu_max** and
+These cover **remora.vert_adv_implicit**. Low Courant limits (**remora.vert_adv_cu_max** and
 **remora.vert_adv_cu_max_uv**) force the split on: its implicit part takes most of W wherever W is not
-zero.
+zero. Uniform salinity and a conserved tracer total also hold when the split never engages, so each
+test also runs its case with the option off and fails if the answer is unchanged
+(``add_test_r_selfdiffer`` with a check on the run with the option on).
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
 +=================================+==========+=========================================================+
-| Upwelling_GLS_vert_adv\_        | 41 80 16 | the salinity, uniform at 35 with no source, stays 35    |
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | with limits of 1e-3, the option changes the answer      |
 | implicit                        |          |                                                         |
-|                                 |          | to 1e-9 after 100 steps                                 |
+|                                 |          | after 10 steps, and the salinity, uniform at 35 with no |
+|                                 |          |                                                         |
+|                                 |          | source, stays 35 to 1e-9                                |
 +---------------------------------+----------+---------------------------------------------------------+
-| Upwelling_GLS_vert_adv\_        | 41 80 16 | the option changes the answer after 100 steps           |
-| implicit_engaged                |          |                                                         |
-+---------------------------------+----------+---------------------------------------------------------+
-| Advection_3L_conservation\_     | 80 80 16 | with three levels and refluxing, the drift of the       |
+| Advection_ML_conservation\_     | 80 80 16 | with two subcycled levels, refluxing and limits of      |
 | vert_adv_implicit               |          |                                                         |
-|                                 |          | tracer total over 20 steps stays below 1e-10            |
-+---------------------------------+----------+---------------------------------------------------------+
-| Advection_3L_conservation\_     | 80 80 16 | the option changes the answer after 20 steps            |
-| vert_adv_implicit_engaged       |          |                                                         |
+|                                 |          | 0.02, the option changes the answer after 20 steps,     |
+|                                 |          |                                                         |
+|                                 |          | and the drift of the tracer total stays below 1e-10     |
 +---------------------------------+----------+---------------------------------------------------------+
 
-Uniform salinity and a conserved tracer total also hold when the split never engages, so each of the
-first and third tests has an ``_engaged`` partner that fails if the option leaves the answer unchanged.
-Upwelling runs 100 steps because before that W is too weak for the split to change the answer by more
-than 1e-11. The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls
-solves: the salinity does not depend on them, and the ``_engaged`` test only needs the answer to change.
+The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls solves: the
+salinity does not depend on them, and the comparison with the option off only needs the answer to change.
 
 Nightly Regression Tests on CPU
 -------------------------------
