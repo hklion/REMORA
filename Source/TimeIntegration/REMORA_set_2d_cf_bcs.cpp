@@ -1,4 +1,5 @@
 #include <iomanip>
+#include <limits>
 #include <REMORA.H>
 #include <REMORA_PhysBCFunct.H>
 #include <REMORA_BitwiseDiff.H>
@@ -31,7 +32,10 @@ struct SetCFFace
                               h(i   ,j   ,0,0) + zeta(i   ,j   ,0,know));
         if (D <= zero) { return; }
 
-        vel(i,j,0,knew) = Dflux(i,j,0) / D * msk(i,j,0);
+        // D is positive here. The floor keeps the division valid where an optimized CPU build
+        // evaluates this on faces that return above, with zeros loaded in place of their values.
+        vel(i,j,0,knew) = Dflux(i,j,0) / amrex::max(D, std::numeric_limits<Real>::min())
+                        * msk(i,j,0);
     }
 };
 
@@ -76,7 +80,9 @@ void group_average_faces (MultiFab& mf, const iMultiFab& mask, int set_mask, int
                 sum += a(si,sj,k); ++cnt;
             }
             if (cnt == 0) { return; }
-            const Real avg = sum / Real(cnt);
+            // cnt is positive here; the floor keeps the division valid where an optimized CPU
+            // build evaluates it on groups that return above
+            const Real avg = sum / Real(amrex::max(cnt, 1));
             for (int s = t0; s < t0 + nr; ++s) {
                 const int si = (tdir == 0) ? s : i;
                 const int sj = (tdir == 0) ? j : s;
