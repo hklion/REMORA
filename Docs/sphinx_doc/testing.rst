@@ -235,7 +235,9 @@ say the baseline was right, and it cannot notice a feature that has silently sto
 ``add_test_abort``
     Assert that a misconfigured input fails, and fails for the stated reason. The run must exit nonzero and
     the log must contain the given plain-text substring, so a successful run, a different abort, and a
-    segfault all fail the test. Prefer this to ``WILL_FAIL``, which any nonzero exit satisfies.
+    segfault all fail the test. Prefer this to ``WILL_FAIL``, which any nonzero exit satisfies. It runs
+    with ``amrex.signal_handling=0``, so the abort writes no backtrace: AMReX's handler runs ``addr2line``
+    on each frame, which took several seconds a test.
 
 ``add_test_r_selfcompare``
     Run one input twice under two sets of command-line options and require the plotfiles to agree to

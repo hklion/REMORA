@@ -197,7 +197,9 @@ function(add_test_abort TEST_NAME TEST_EXE ABORT_SUBSTRING)
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
-    set(test_command sh -c "! ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ${TEST_NAME}.log 2>&1 && grep -q -- \"${ABORT_SUBSTRING}\" ${TEST_NAME}.log")
+    # amrex.signal_handling=0: on an abort, AMReX's handler writes a backtrace, running
+    # addr2line on each frame, which takes several seconds a test and checks nothing here.
+    set(test_command sh -c "! ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} amrex.signal_handling=0 > ${TEST_NAME}.log 2>&1 && grep -q -- \"${ABORT_SUBSTRING}\" ${TEST_NAME}.log")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
