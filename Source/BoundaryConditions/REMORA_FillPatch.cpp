@@ -553,16 +553,6 @@ REMORA::FillPatch (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab*> c
                                       refRatio(lev-1),
                                       mapper, domain_bcs_type, bccomp);
 
-            // Filling a field in place ends with an exchange of its own valid data. A regrid
-            // fills new grids from the old ones, so a ghost cell beyond a periodic edge may be
-            // interpolated from the parent instead, which for a face tangential to the
-            // periodic direction does not reproduce the valid face it images (see
-            // FillCoarsePatchMap).
-            if (&mf_to_fill != mfs[lev]) {
-                mf_to_fill.FillBoundary(icomp, ncomp, mf_to_fill.nGrowVect(),
-                                        geom[lev].periodicity());
-            }
-
             if (cacheable && hit) {
                 const Long ndiff = count_mask_diff(mf_to_fill, *cache->vals, *cache->mask, icomp);
                 if (ndiff > 0) {
@@ -1092,12 +1082,6 @@ REMORA::FillPatchNoBC (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab
                                   //null_bc, bccomp, null_bc, bccomp,
                                   refRatio(lev-1),
                                   mapper, domain_bcs_type, bccomp);
-
-        // Regrid from the old grids: see FillPatch
-        if (&mf_to_fill != mfs[lev]) {
-            mf_to_fill.FillBoundary(icomp, ncomp, mf_to_fill.nGrowVect(),
-                                    geom[lev].periodicity());
-        }
     } // lev > 0
 }
 
