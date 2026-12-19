@@ -194,6 +194,13 @@ The following problems are currently tested in the CI. More details about the pr
 |                         |          |           |          | quadratic bottom stress         |
 +-------------------------+----------+-----------+----------+---------------------------------+
 
+``DoubleGyre_layout``, ``DoubleGyre_layout_bcs_unexchanged`` and
+``DoubleGyre_layout_bcs_first_exchanged`` run DoubleGyre, with walls on all sides, on one box and
+on six, and require the same answer in every cell. The first uses the default
+``remora.cf_set_2d_bcs``; the others set it to 0 and 2. With walls the boundary conditions of the
+2D velocities fill every ghost face inside the domain, so no exchange follows them, and the
+barotropic fluxes on box edges along a wall must still agree between layouts.
+
 ``Channel_Test_ML_seam`` places a refined patch whose low x edge lies on the periodic seam. It is the only
 lane whose fine level touches a periodic boundary, and so the only one covering the periodic handling in
 the mask construction, the ghost fill of the fine level, and the ubar/vbar average-down. It is also the
@@ -497,6 +504,10 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | grow                            |          |                                                         |
 |                                 |          | regrid that remakes level 1                             |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with ``remora.cf_flux_trend``, whose  |
+| trend                           |          |                                                         |
+|                                 |          | trend needs the flux level 1 stored before the regrid   |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_regrid\_        | 20 60 10 | a level-2 patch that grows partway through stays close  |
 | grow                            |          |                                                         |
 |                                 |          | to a run with the larger patch from the start           |
@@ -512,6 +523,13 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | Channel_Test_3L_regrid\_        | 20 60 10 | levels made again stay close to levels made there for   |
 | return_new                      |          |                                                         |
 |                                 |          | the first time, to 2e-3                                 |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_regrid\_      | 20 40 16 | in a uniform current, a level removed and made again    |
+| return                          |          |                                                         |
+|                                 |          |                                                         |
+|                                 |          | when its step count and its parent's are both even      |
+|                                 |          |                                                         |
+|                                 |          | leaves the vertical velocity zero, in lockstep          |
 +---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
 | grow_restart                    |          |                                                         |
@@ -615,6 +633,12 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       |            | off, the drift is below 1e-8                   |
 +---------------------------------------+------------+------------------------------------------------+
+| DogboneAnalytic_ML_conservation_trend | volume     | with ``remora.cf_flux_trend`` and              |
+|                                       |            |                                                |
+|                                       |            | ``remora.cf_impose_flux``, the drift is below  |
+|                                       |            |                                                |
+|                                       |            | 1e-11                                          |
++---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation\_     | volume     | the lockstep driver drifts above 1e-7          |
 | lockstep                              |            |                                                |
 +---------------------------------------+------------+------------------------------------------------+
@@ -634,6 +658,35 @@ ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every
 with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
 interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
 drivers in this case.
+
+.. _sec:ci-flux-trend-tests:
+
+A turning current through a refined patch
+-----------------------------------------
+
+A uniform current over a flat bottom, turned by the Coriolis force and the wind, has no vertical
+velocity. A subcycled patch creates one at its edges when the parent's barotropic flux is held over
+the parent's step, 7e-4 m/s in this case. These tests run it with ``remora.cf_flux_trend``.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| DoublyPeriodic_ML_flux_trend    | 20 40 16 | the vertical velocity stays below 1.5e-4 m/s on both    |
+|                                 |          |                                                         |
+|                                 |          | levels, with a shorter last step                        |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | a run restarted from a checkpoint matches the           |
+| restart                         |          |                                                         |
+|                                 |          | continuous run bitwise                                  |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the first step after a refined level comes back is the  |
+| return                          |          |                                                         |
+|                                 |          | same as without the option                              |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the option is rejected when the interface condition is  |
+| schedule_abort                  |          |                                                         |
+|                                 |          | imposed on the first fast step only                     |
++---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-reflux-slope-tests:
 
@@ -1240,33 +1293,30 @@ The half values are in the top and bottom cells, whose surface and bottom w-leve
 Implicit vertical advection tests
 ---------------------------------
 
-These cover **remora.vert_adv_implicit**. Courant limits of 0.02 (**remora.vert_adv_cu_max** and
+These cover **remora.vert_adv_implicit**. Low Courant limits (**remora.vert_adv_cu_max** and
 **remora.vert_adv_cu_max_uv**) force the split on: its implicit part takes most of W wherever W is not
-zero.
+zero. Uniform salinity and a conserved tracer total also hold when the split never engages, so each
+test also runs its case with the option off and fails if the answer is unchanged
+(``add_test_r_selfdiffer`` with a check on the run with the option on).
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
 +=================================+==========+=========================================================+
-| Upwelling_GLS_vert_adv\_        | 41 80 16 | the salinity, uniform at 35 with no source, stays 35    |
+| Upwelling_GLS_vert_adv\_        | 41 80 16 | with limits of 1e-3, the option changes the answer      |
 | implicit                        |          |                                                         |
-|                                 |          | to 1e-9 after 100 steps                                 |
+|                                 |          | after 10 steps, and the salinity, uniform at 35 with no |
+|                                 |          |                                                         |
+|                                 |          | source, stays 35 to 1e-9                                |
 +---------------------------------+----------+---------------------------------------------------------+
-| Upwelling_GLS_vert_adv\_        | 41 80 16 | the option changes the answer after 100 steps           |
-| implicit_engaged                |          |                                                         |
-+---------------------------------+----------+---------------------------------------------------------+
-| Advection_3L_conservation\_     | 80 80 16 | with three levels and refluxing, the drift of the       |
+| Advection_ML_conservation\_     | 80 80 16 | with two subcycled levels, refluxing and limits of      |
 | vert_adv_implicit               |          |                                                         |
-|                                 |          | tracer total over 20 steps stays below 1e-10            |
-+---------------------------------+----------+---------------------------------------------------------+
-| Advection_3L_conservation\_     | 80 80 16 | the option changes the answer after 20 steps            |
-| vert_adv_implicit_engaged       |          |                                                         |
+|                                 |          | 0.02, the option changes the answer after 20 steps,     |
+|                                 |          |                                                         |
+|                                 |          | and the drift of the tracer total stays below 1e-10     |
 +---------------------------------+----------+---------------------------------------------------------+
 
-Uniform salinity and a conserved tracer total also hold when the split never engages, so each of the
-first and third tests has an ``_engaged`` partner that fails if the option leaves the answer unchanged.
-Upwelling runs 100 steps because before that W is too weak for the split to change the answer by more
-than 1e-11. The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls
-solves: the salinity does not depend on them, and the ``_engaged`` test only needs the answer to change.
+The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls solves: the
+salinity does not depend on them, and the comparison with the option off only needs the answer to change.
 
 Nightly Regression Tests on CPU
 -------------------------------

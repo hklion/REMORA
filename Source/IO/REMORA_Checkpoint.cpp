@@ -680,6 +680,8 @@ REMORA::ReadCheckpointFile ()
            VisMF::Read(*(vec_Dubar_new[lev]), dubar_name);
            VisMF::Read(*(vec_Dvbar_new[lev]), amrex::MultiFabFileFullPrefix(lev, restart_chkfile, "Level_", "Dvbar"));
            Dubar_fresh[lev] = 0;
+           // dt, read from the header, is still that of the last step taken
+           Dubar_dt[lev] = dt[lev];
        }
 
        stretch_transform(lev);
