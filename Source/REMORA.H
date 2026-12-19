@@ -774,9 +774,12 @@ public:
     /** \brief see vec_Dvbar_old (2D) */
     amrex::Vector<std::unique_ptr<amrex::MultiFab>> vec_Dvbar_new;
     /** \brief per level, whether vec_Dubar_new and vec_Dvbar_new hold no previous step's flux
-     *         (just allocated, or a restart from a checkpoint without them), so the next
-     *         store_2d_flux sets the old snapshot to the new one instead of to that zero */
+     *         (just allocated, its finer level removed, or a restart from a checkpoint without
+     *         them), so the next store_2d_flux sets the old snapshot to the new one instead of
+     *         to that zero */
     amrex::Vector<int> Dubar_fresh;
+    /** \brief per level, the time steps over which vec_Dubar_new and vec_Dubar_old are averages */
+    amrex::Vector<amrex::Real> Dubar_dt, Dubar_dt_old;
     /** \brief free surface at the start and end of this level's step, every leapfrog
      *         component holding the same value. What a subcycled finer level interpolates
      *         in time to get its contact points, as ROMS's put_refine2d does (2D) */
@@ -961,29 +964,47 @@ public:
                            int lev, const amrex::MultiFab& src, const amrex::MultiFab& like);
 
     /** \brief set this level's barotropic contact points from its parent, mass-conservingly */
-    void set_2d_cf_bcs (int lev, amrex::Real time, int know, int knew);
+    void set_2d_cf_bcs (int lev, amrex::Real time, int know, int knew, amrex::Real frac);
 
     /** \brief impose the parent's barotropic mass flux on the coarse-fine interface faces */
     void set_2d_cf_flux (int lev, amrex::Real time,
-                         amrex::MultiFab& mf_DUon, amrex::MultiFab& mf_DVom);
+                         amrex::MultiFab& mf_DUon, amrex::MultiFab& mf_DVom, amrex::Real frac);
+
+    /** \brief centroid in time of the fast-step weights of DU_avg2, in baroclinic steps */
+    amrex::Real flux_avg2_centroid () const;
+
+    /** \brief register this level's barotropic flux for the finer level as its step average
+     *         plus a linear trend that adds no transport over the step (cf_flux_trend) */
+    void register_flux_trend (int lev, amrex::Real time, amrex::Real dt_lev,
+                              REMORAFillPatcher& patcher, const amrex::MultiFab& flux_old,
+                              const amrex::MultiFab& flux_new);
 
     /** \brief store this level's barotropic mass flux per unit cell edge length */
-    void store_2d_flux (int lev);
+    void store_2d_flux (int lev, amrex::Real dt_lev);
 
     /** \brief the parent's barotropic flux per unit edge length on this level's interface
-     *         faces at time, as set_2d_cf_bcs and set_2d_cf_flux impose it */
+     *         faces at fraction frac of the step that starts at time, as set_2d_cf_bcs and
+     *         set_2d_cf_flux impose it */
     std::pair<const amrex::MultiFab*, const amrex::MultiFab*>
-    cf_interface_flux (int lev, amrex::Real time);
+    cf_interface_flux (int lev, amrex::Real time, amrex::Real frac);
 
-    /** \brief per level: the last cf_interface_flux result, with the coarse generation and
+    /** \brief per level: the last cf_interface_flux_at result, with the coarse generation and
      *         time it was made for */
     struct CFInterfaceFlux {
         std::unique_ptr<amrex::MultiFab> u, v;
         long gen = -1;
         long reg_u = -1, reg_v = -1;
         amrex::Real time = amrex::Real(0.0);
+        amrex::Real frac = amrex::Real(0.0);
     };
     amrex::Vector<CFInterfaceFlux> cf_iface_flux;
+    /** \brief with cf_flux_trend, the flux at the end of this level's step, and at the last
+     *         fast step asked for */
+    amrex::Vector<CFInterfaceFlux> cf_iface_flux_end, cf_iface_flux_now;
+
+    /** \brief the parent's flux on the interface faces at time, kept in store */
+    std::pair<const amrex::MultiFab*, const amrex::MultiFab*>
+    cf_interface_flux_at (int lev, amrex::Real time, amrex::Vector<CFInterfaceFlux>& store);
 
     /** \brief apply the lev/lev+1 tracer flux correction onto lev */
     void reflux_to (int lev);
@@ -2372,6 +2393,11 @@ private:
      *         interface, rather than holding its step average. Off matches most ROMS
      *         configurations. */
     bool time_interp_flux = false;
+
+    /** \brief let the parent's barotropic mass flux at the coarse-fine interface follow its
+     *         trend in time at every fast step, with the parent's step average as its mean,
+     *         rather than holding that average. Off matches ROMS. */
+    int cf_flux_trend = 0;
 
     /** \brief impose the parent's barotropic mass flux on DUon/DVom at the coarse-fine
      *         interface, rather than relying on the velocity written by set_2d_cf_bcs being

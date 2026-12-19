@@ -900,6 +900,26 @@ add_test_extrema(DoublyPeriodic_KPP_nonlocal_salt "remora_exec" "plt00004" 3e-4
 compose_test_input(DoublyPeriodic_KPP_ML_regrid DoublyPeriodic)
 add_test_extrema(DoublyPeriodic_KPP_ML_regrid "remora_exec" "plt00008" 1e-12
     x_velocity 0 0  y_velocity 0 0  z_velocity 0 0)
+# A uniform current that turns in time, over a flat bottom: the vertical velocity is exactly zero.
+# A subcycled patch disturbs it, by 7e-4 m/s if the parent's barotropic flux is held over its step.
+# With remora.cf_flux_trend it must stay below 1.5e-4 m/s.
+compose_test_input(DoublyPeriodic_ML_flux_trend DoublyPeriodic)
+add_test_extrema(DoublyPeriodic_ML_flux_trend "remora_exec" "plt00021" 1.5e-4  z_velocity 0 0)
+# The trend needs the previous step's flux, which a restart must take from the checkpoint
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_restart
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_restart_exact(DoublyPeriodic_ML_flux_trend_restart "remora_exec" "plt00021" "chk00010")
+# The step after a refined level comes back has no previous flux to take a trend from, so it must
+# hold the flux, as without the option
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_return
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_r_selfcompare(DoublyPeriodic_ML_flux_trend_return "remora_exec" "plt00012"
+    "remora.cf_flux_trend=0" "remora.cf_flux_trend=1")
+# Imposed on the first fast step alone, the trend would change the transport
+compose_test_input_from_file(DoublyPeriodic_ML_flux_trend_schedule_abort
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/DoublyPeriodic_ML_flux_trend/DoublyPeriodic_ML_flux_trend.i)
+add_test_abort(DoublyPeriodic_ML_flux_trend_schedule_abort "remora_exec"
+    "remora.cf_flux_trend needs remora.cf_set_2d_bcs = 1 or remora.cf_impose_flux = 1")
 # An analytic grid's x_rho starts at prob_lo, where the problem places its cells: the bathymetry,
 # a function of x_rho, gives the initial volume computed from the closed form in the input.
 compose_test_input(BoundaryLayer_prob_lo_coords BoundaryLayer)
@@ -1044,9 +1064,11 @@ add_test_restart(Channel_Test_ML_seam_subcycle_restart "remora_exec" "plt00010" 
 # patch stops one coarse cell short of its own periodic image, where a coarse-fine ghost cell
 # and the cell it wraps to differ. In Channel_Test_3L_remake_grow level 2 grows to a wall at
 # that regrid in all three runs, and in the restarted ones its new cells read the ghost cells
-# beyond the wall of level 1, which the same regrid remakes.
+# beyond the wall of level 1, which the same regrid remakes. Channel_Test_3L_remake_trend is
+# the subcycled one with remora.cf_flux_trend, whose trend needs the flux level 1 stored in its
+# step before the regrid.
 foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
-             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow)
+             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow Channel_Test_3L_remake_trend)
     set(finest 1)
     if(name MATCHES "3L")
         set(finest 2)
@@ -1131,7 +1153,14 @@ add_test_conservation(DogboneAnalytic_ML_conservation_cons DogboneAnalytic_ML_su
                       "remora.max_step=20 remora.cf_fill_all_kcomp=0 remora.cf_time_interp_zeta=0"
                       volume 1e-8 below)
 
-# The must-drift control for both volume lanes above, and the assertion behind the lockstep
+# With the parent's flux imposed on the transport itself, the fine level's transport through the
+# interface is the parent's to roundoff only if the trend of remora.cf_flux_trend averages to zero
+# over the parent's step.
+add_test_conservation(DogboneAnalytic_ML_conservation_trend DogboneAnalytic_ML_subcycle "remora_exec"
+                      "remora.max_step=20 remora.cf_flux_trend=1 remora.cf_impose_flux=1"
+                      volume 1e-11 below)
+
+# The must-drift control for the volume lanes above, and the assertion behind the lockstep
 # figure they are quoted against. Lockstep interpolates the parent's ubar at the interface
 # instead of imposing its fast-time-averaged flux -- its shared barotropic loop leaves DU_avg2
 # still accumulating when a child needs it -- and volume drifts 2.0e-6, two orders past the

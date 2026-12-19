@@ -1072,7 +1072,11 @@ void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping&
     vec_Dubar_new[lev]->setVal(zero);
     vec_Dvbar_old[lev]->setVal(zero);
     vec_Dvbar_new[lev]->setVal(zero);
-    if (int(Dubar_fresh.size()) <= lev) { Dubar_fresh.resize(lev+1); }
+    if (int(Dubar_fresh.size()) <= lev) {
+        Dubar_fresh.resize(lev+1);
+        Dubar_dt.resize(lev+1, zero);
+        Dubar_dt_old.resize(lev+1, zero);
+    }
     Dubar_fresh[lev] = 1;
     vec_rubar[lev]->setVal(zero);
     vec_rvbar[lev]->setVal(zero);
@@ -1128,6 +1132,8 @@ REMORA::ClearLevel (int lev)
         for (auto& b : cf_band[lev]) { b = MaskPoints{}; }
     }
     if (lev < int(cf_iface_flux.size())) { cf_iface_flux[lev] = CFInterfaceFlux{}; }
+    if (lev < int(cf_iface_flux_end.size())) { cf_iface_flux_end[lev] = CFInterfaceFlux{}; }
+    if (lev < int(cf_iface_flux_now.size())) { cf_iface_flux_now[lev] = CFInterfaceFlux{}; }
     if (lev < int(crse_interp_entries.size())) { crse_interp_entries[lev].clear(); }
     if (lev < int(crse_frozen.size())) { crse_frozen[lev] = 0; }
     // The parent's free-surface snapshots and barotropic flux, which this level interpolates in

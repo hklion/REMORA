@@ -504,6 +504,10 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | grow                            |          |                                                         |
 |                                 |          | regrid that remakes level 1                             |
 +---------------------------------+----------+---------------------------------------------------------+
+| Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with ``remora.cf_flux_trend``, whose  |
+| trend                           |          |                                                         |
+|                                 |          | trend needs the flux level 1 stored before the regrid   |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_regrid\_        | 20 60 10 | a level-2 patch that grows partway through stays close  |
 | grow                            |          |                                                         |
 |                                 |          | to a run with the larger patch from the start           |
@@ -629,6 +633,12 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       |            | off, the drift is below 1e-8                   |
 +---------------------------------------+------------+------------------------------------------------+
+| DogboneAnalytic_ML_conservation_trend | volume     | with ``remora.cf_flux_trend`` and              |
+|                                       |            |                                                |
+|                                       |            | ``remora.cf_impose_flux``, the drift is below  |
+|                                       |            |                                                |
+|                                       |            | 1e-11                                          |
++---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation\_     | volume     | the lockstep driver drifts above 1e-7          |
 | lockstep                              |            |                                                |
 +---------------------------------------+------------+------------------------------------------------+
@@ -648,6 +658,35 @@ ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every
 with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
 interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
 drivers in this case.
+
+.. _sec:ci-flux-trend-tests:
+
+A turning current through a refined patch
+-----------------------------------------
+
+A uniform current over a flat bottom, turned by the Coriolis force and the wind, has no vertical
+velocity. A subcycled patch creates one at its edges when the parent's barotropic flux is held over
+the parent's step, 7e-4 m/s in this case. These tests run it with ``remora.cf_flux_trend``.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| DoublyPeriodic_ML_flux_trend    | 20 40 16 | the vertical velocity stays below 1.5e-4 m/s on both    |
+|                                 |          |                                                         |
+|                                 |          | levels, with a shorter last step                        |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | a run restarted from a checkpoint matches the           |
+| restart                         |          |                                                         |
+|                                 |          | continuous run bitwise                                  |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the first step after a refined level comes back is the  |
+| return                          |          |                                                         |
+|                                 |          | same as without the option                              |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_flux_trend\_  | 20 40 16 | the option is rejected when the interface condition is  |
+| schedule_abort                  |          |                                                         |
+|                                 |          | imposed on the first fast step only                     |
++---------------------------------+----------+---------------------------------------------------------+
 
 .. _sec:ci-reflux-slope-tests:
 

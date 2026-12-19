@@ -154,22 +154,28 @@ REMORA::register_coarse_data (int lev, Real time, Real dt_lev)
         // ROMS uses only the newest flux record unless TIME_INTERP_FLUX is defined
         // (nesting.F): holding the step average constant over the child's substeps conserves
         // mass across the parent interval, interpolating between two averages does not.
-        store_2d_flux(lev);
+        store_2d_flux(lev, dt_lev);
 
-        MultiFab* Du_old = time_interp_flux ? vec_Dubar_old[lev].get() : vec_Dubar_new[lev].get();
-        MultiFab* Dv_old = time_interp_flux ? vec_Dvbar_old[lev].get() : vec_Dvbar_new[lev].get();
+        const bool use_old_flux = time_interp_flux || cf_flux_trend;
+        MultiFab* Du_old = use_old_flux ? vec_Dubar_old[lev].get() : vec_Dubar_new[lev].get();
+        MultiFab* Dv_old = use_old_flux ? vec_Dvbar_old[lev].get() : vec_Dvbar_new[lev].get();
 
-        // Without time interpolation Du_old is Dubar_new itself and needs no second exchange
+        // Without the old flux Du_old is Dubar_new itself and needs no second exchange
         Vector<MultiFab*> flux = {vec_Dubar_new[lev].get(), vec_Dvbar_new[lev].get()};
-        if (time_interp_flux) {
+        if (use_old_flux) {
             flux.push_back(Du_old);
             flux.push_back(Dv_old);
         }
         amrex::FillBoundary(flux, per);
-        FPr_Dubar[lev].RegisterCoarseData({Du_old, vec_Dubar_new[lev].get()},
-                                          {time, time + dt_lev});
-        FPr_Dvbar[lev].RegisterCoarseData({Dv_old, vec_Dvbar_new[lev].get()},
-                                          {time, time + dt_lev});
+        if (cf_flux_trend) {
+            register_flux_trend(lev, time, dt_lev, FPr_Dubar[lev], *Du_old, *vec_Dubar_new[lev]);
+            register_flux_trend(lev, time, dt_lev, FPr_Dvbar[lev], *Dv_old, *vec_Dvbar_new[lev]);
+        } else {
+            FPr_Dubar[lev].RegisterCoarseData({Du_old, vec_Dubar_new[lev].get()},
+                                              {time, time + dt_lev});
+            FPr_Dvbar[lev].RegisterCoarseData({Dv_old, vec_Dvbar_new[lev].get()},
+                                              {time, time + dt_lev});
+        }
 
         // The free surface has no old/new pair above, so the generic FillPatch hands a
         // subcycled child this level's state frozen at the end of the step, for every substep.
