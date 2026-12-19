@@ -1,0 +1,26 @@
+# The REMORA-data files the regression tests read (REMORA_DATA_DIR), one per line, and the
+# REMORA-data commit they come from. The PnetCDF workflow checks out only these files, from
+# that commit, and CMake stops if REMORA_DATA_DIR is set but lacks any of them. When a test
+# starts reading another file, or the data move to a new commit, update this list.
+# commit 5b2a87183312425493f459cf7bae15254037ad89
+/IdealMiniGrid/hires_grd.nc
+/IdealMiniGrid/hires_ini.nc
+/IdealMiniGrid/idmini_bry_Salt_classic64.nc
+/IdealMiniGrid/idmini_bry_Uvel_classic64.nc
+/IdealMiniGrid/idmini_bry_v2_classic64.nc
+/IdealMiniGrid/idmini_clm_v2_time_classic64.nc
+/IdealMiniGrid/idmini_frc_wind_classic64.nc
+/IdealMiniGrid/idmini_grd_masked_v1_classic64.nc
+/IdealMiniGrid/idmini_grd_v1_classic64.nc
+/IdealMiniGrid/idmini_ini_v1_classic64.nc
+/IdealMiniGrid/idmini_ini_v2_classic64.nc
+/IdealMiniGrid/idmini_nudge_v2_classic64.nc
+/IdealRivGrid/idRiv_bry_consTS_v0.2_classic64.nc
+/IdealRivGrid/idRiv_grd_masked_v0.2_classic64.nc
+/IdealRivGrid/idRiv_ini_consTS_v0.2_classic64.nc
+/IdealRivGrid/idRiv_riv_v0.2_classic64.nc
+/BioToy/bio_toy_frc_classic64.nc
+/BioToy/bio_toy_grd_classic64.nc
+/BioToy/bio_toy_ini_fennel_classic64.nc
+/Dogbone/dogbone_grd_whole_classic64.nc
+/Dogbone/dogbone_ini_whole_classic64.nc

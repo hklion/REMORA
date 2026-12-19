@@ -1389,6 +1389,25 @@ function(link_remora_data DATA_SUBDIR TEST_NAME)
     endforeach ()
 endfunction()
 
+# A REMORA_DATA_DIR that is set must hold every file of Tests/REMORA_data_files.txt. Without
+# this, a missing directory would leave its tests out and CI would pass without running them.
+if (REMORA_ENABLE_PNETCDF AND NOT "${REMORA_DATA_DIR}" STREQUAL "")
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/REMORA_data_files.txt data_list REGEX "^/")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 ${CMAKE_CURRENT_SOURCE_DIR}/REMORA_data_files.txt)
+    set(missing_data "")
+    foreach (data_file ${data_list})
+        if (NOT EXISTS "${REMORA_DATA_DIR}${data_file}")
+            list(APPEND missing_data "${data_file}")
+        endif ()
+    endforeach ()
+    if (missing_data)
+        string(REPLACE ";" "\n  " missing_data "${missing_data}")
+        message(FATAL_ERROR "REMORA_DATA_DIR (${REMORA_DATA_DIR}) lacks files the regression "
+                "tests read (see Tests/REMORA_data_files.txt):\n  ${missing_data}")
+    endif ()
+endif ()
+
 if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     set(IDEALMINIGRID_EXEC_DIR ${PROJECT_SOURCE_DIR}/Exec/IdealMiniGrid)
     set(IDEALMINIGRID_BASE ${CMAKE_CURRENT_BINARY_DIR}/test_files/IdealMiniGrid/IdealMiniGrid.i)
