@@ -2359,6 +2359,8 @@ private:
      *         of the barotropic fluxes when it is set and set_2d_cf_flux does not run;
      *         reset before each set of fast steps. */
     amrex::Vector<amrex::Array<int,3>> uvbar_exchanged_after_bcs;
+    /** \brief whether the ubar and vbar boundary conditions need no exchange after them */
+    bool uvbar_bcs_fill_ghost_faces () const;
     void reset_uvbar_exchanged (int lev) {
         if (int(uvbar_exchanged_after_bcs.size()) <= lev) {
             uvbar_exchanged_after_bcs.resize(lev+1);

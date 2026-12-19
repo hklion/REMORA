@@ -194,6 +194,13 @@ The following problems are currently tested in the CI. More details about the pr
 |                         |          |           |          | quadratic bottom stress         |
 +-------------------------+----------+-----------+----------+---------------------------------+
 
+``DoubleGyre_layout``, ``DoubleGyre_layout_bcs_unexchanged`` and
+``DoubleGyre_layout_bcs_first_exchanged`` run DoubleGyre, with walls on all sides, on one box and
+on six, and require the same answer in every cell. The first uses the default
+``remora.cf_set_2d_bcs``; the others set it to 0 and 2. With walls the boundary conditions of the
+2D velocities fill every ghost face inside the domain, so no exchange follows them, and the
+barotropic fluxes on box edges along a wall must still agree between layouts.
+
 ``Channel_Test_ML_seam`` places a refined patch whose low x edge lies on the periodic seam. It is the only
 lane whose fine level touches a periodic boundary, and so the only one covering the periodic handling in
 the mask construction, the ghost fill of the fine level, and the ubar/vbar average-down. It is also the

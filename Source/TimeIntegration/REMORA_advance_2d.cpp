@@ -561,6 +561,30 @@ struct MomentumStep : ScratchFields
     }
 };
 } // namespace
+
+/**
+ * Whether the boundary conditions of ubar and vbar leave every ghost face inside the domain equal
+ * to the value its own box holds, so that no exchange has to follow them. Only the conditions on
+ * the velocity normal to a side write faces of the domain itself. The fixed-value and gradient
+ * ones also fill the box's outermost ghost rows (face_shrink in impose_xvel_bcs), and the
+ * reflecting ones leave the domain face alone. Radiation conditions and those that read boundary
+ * data do not fill the outermost rows.
+ */
+bool
+REMORA::uvbar_bcs_fill_ghost_faces () const
+{
+    const auto local = [] (int type) {
+        return type == REMORABCType::ext_dir || type == REMORABCType::foextrap
+            || type == REMORABCType::reflect_even || type == REMORABCType::reflect_odd;
+    };
+    for (int dir = 0; dir < 2; ++dir) {
+        if (geom[0].isPeriodic(dir)) { continue; }
+        const BCRec& bc = domain_bcs_type[(dir == 0) ? ubar_bc() : vbar_bc()];
+        if (!local(bc.lo(dir)) || !local(bc.hi(dir))) { return false; }
+    }
+    return true;
+}
+
 /** Nonlinear shallow-water rpimitive equations predictor (Leap-frog) and
  * corrector (Adams-Moulton) time-stepping engine. Corresponds to Nonlinear/step2d_LF_AM3.h
  * in ROMS.
@@ -1393,8 +1417,10 @@ REMORA::advance_2d (int lev,
         }
 
         // Replace the interface faces the FillPatchers just set from the parent's ubar with
-        // the parent's mass flux, which conserves mass. Must follow the FillPatch.
-        if (set_2d_now && interface_set) {
+        // the parent's mass flux, which conserves mass. Must follow the FillPatch. On level 0,
+        // where set_2d_cf_bcs does nothing, the exchange is needed only when the boundary
+        // conditions leave ghost faces that differ from their owners' values.
+        if ((set_2d_now && interface_set) || (lev == 0 && uvbar_bcs_fill_ghost_faces())) {
             uvbar_exchanged_after_bcs[lev][knew] = 1;
         } else if (set_2d_now) {
             set_2d_cf_bcs(lev, t_old[lev], know, knew);

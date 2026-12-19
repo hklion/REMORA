@@ -812,6 +812,11 @@ compose_test_input(Channel_Test_mixing_plot_vars Channel_Test)
 add_test_extrema(Channel_Test_mixing_plot_vars "remora_exec" "plt00000" 1e-12
     Akv 1.0e-4 2.0e-4  Akt 5.0e-5 1.0e-4  tke 1.0e-5 1.0e-5  gls 2.0e-6 2.0e-6)
 add_test_r(DoubleGyre                   "remora_exec" "plt00010")
+# Walls on all sides, one box against six: the wall conditions fill every ghost face of the 2D
+# velocities, so the exchange after them is skipped and the answer must not depend on the layout
+add_test_layout(DoubleGyre_layout DoubleGyre "remora_exec" "plt00010" "none"
+                "amr.max_grid_size=256"
+                "amr.max_grid_size_x=27 amr.max_grid_size_y=54 amr.blocking_factor=1")
 # Walls on all sides, one box against six, with the 2D velocities not exchanged after their
 # boundary conditions on the fast steps (remora.cf_set_2d_bcs = 0): the barotropic fluxes
 # on the box edges along a wall must still come out the same in every layout
