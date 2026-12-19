@@ -163,14 +163,13 @@ models.
 Implicit vertical advection checks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Run ``ctest -R vert_adv_implicit --output-on-failure`` for the four checks of
-**remora.vert_adv_implicit**, with the split forced on by Courant limits of 0.02 (see
+Run ``ctest -R vert_adv_implicit --output-on-failure`` for the two checks of
+**remora.vert_adv_implicit**, with the split forced on by low Courant limits (see
 :ref:`sec:ci-vert-adv-implicit-tests`). ``Upwelling_GLS_vert_adv_implicit`` checks that uniform
-salinity stays uniform, and ``Advection_3L_conservation_vert_adv_implicit`` that a three-level run
-with refluxing conserves its tracer. ``Upwelling_GLS_vert_adv_implicit_engaged`` and
-``Advection_3L_conservation_vert_adv_implicit_engaged`` fail if the option leaves the answer
-unchanged, so the first two cannot pass because the split never engaged. None of the four checks
-the implicit terms in the tke and gls solves.
+salinity stays uniform, and ``Advection_ML_conservation_vert_adv_implicit`` that a two-level
+subcycled run with refluxing conserves its tracer. Each also runs its case with the option off and
+fails if the answer is unchanged, so neither can pass because the split never engaged. Neither
+checks the implicit terms in the tke and gls solves.
 
 Adding Tests
 ~~~~~~~~~~~~
@@ -248,7 +247,10 @@ say the baseline was right, and it cannot notice a feature that has silently sto
     Run one input twice under two sets of command-line options and require both plotfiles to exist and
     to *differ* beyond 1e-11. For an option whose point is to change the answer, without a gold file: an
     option that silently does nothing makes the runs agree. The test fails if ``fcompare`` has not been
-    built, since a comparison that cannot run does not show a difference.
+    built, since a comparison that cannot run does not show a difference. Optional trailing arguments
+    also check the second run, so a feature's own property and the check that it is engaged share one
+    pair of runs: ``EXTREMA <tol> <var> <min> <max> ...`` as ``add_test_extrema``, or
+    ``CONSERVATION <column> <bound> <below|above> ...`` as ``add_test_conservation``.
 
 ``add_test_restart``
     Run an input to the end with a checkpoint partway, restart a second run from the named checkpoint,
