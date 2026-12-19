@@ -197,7 +197,9 @@ function(add_test_abort TEST_NAME TEST_EXE ABORT_SUBSTRING)
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
-    set(test_command sh -c "! ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} > ${TEST_NAME}.log 2>&1 && grep -q -- \"${ABORT_SUBSTRING}\" ${TEST_NAME}.log")
+    # amrex.signal_handling=0: on an abort, AMReX's handler writes a backtrace, running
+    # addr2line on each frame, which takes several seconds a test and checks nothing here.
+    set(test_command sh -c "! ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${RUNTIME_OPTIONS} amrex.signal_handling=0 > ${TEST_NAME}.log 2>&1 && grep -q -- \"${ABORT_SUBSTRING}\" ${TEST_NAME}.log")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -244,15 +246,37 @@ endfunction(add_test_r_selfcompare)
 # that silently does nothing makes the runs agree. Both plotfiles must exist, so a failed run
 # cannot pass by leaving fcompare nothing to compare. fcompare must exist too: a missing
 # executable also returns nonzero, which would otherwise count as a difference.
+#
+# Optional trailing arguments check run B as well, so a feature's own property and the check
+# that it is engaged share the run: "EXTREMA <tol> <var> <min> <max> ..." (check_extrema.sh
+# on run B's PLTFILE, as add_test_extrema), or "CONSERVATION <column> <bound> <below|above>
+# ..." (check_conservation.sh on run B's integrated-quantity log, as add_test_conservation).
 function(add_test_r_selfdiffer TEST_NAME TEST_EXE PLTFILE OPTIONS_A OPTIONS_B)
 
     setup_test()
 
     resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
 
+    set(B_CHECK "")
+    set(B_OPTS "")
+    if(ARGC GREATER 5)
+        set(extra ${ARGN})
+        list(POP_FRONT extra kind)
+        string(REPLACE ";" " " extra "${extra}")
+        if(kind STREQUAL "EXTREMA")
+            set(B_CHECK " && ${CMAKE_CURRENT_SOURCE_DIR}/check_extrema.sh ${FEXTREMA_EXE} runB/${PLTFILE} ${extra}")
+        elseif(kind STREQUAL "CONSERVATION")
+            # As add_test_conservation; the log is opened for append, so remove a stale one
+            set(B_OPTS "remora.v=1 remora.sum_interval=1 remora.sum_precision=12 remora.data_log=cons.log")
+            set(B_CHECK " && ${CMAKE_CURRENT_SOURCE_DIR}/check_conservation.sh runB/cons.log ${extra}")
+        else()
+            message(FATAL_ERROR "add_test_r_selfdiffer(${TEST_NAME}): unknown check ${kind}")
+        endif()
+    endif()
+
     set(FCOMPARE_TOLERANCE "-r 1e-11 --abs_tol 1.0e-11")
     set(FCOMPARE_FLAGS "-a ${FCOMPARE_TOLERANCE}")
-    set(test_command sh -c "mkdir -p runA runB && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && test -d runA/${PLTFILE} && test -d runB/${PLTFILE} && test -x ${FCOMPARE_EXE} && ! ${FCOMPARE_EXE} ${FCOMPARE_FLAGS} runA/${PLTFILE} runB/${PLTFILE}")
+    set(test_command sh -c "mkdir -p runA runB && rm -f runB/cons.log && cd runA && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${OPTIONS_A} > ../${TEST_NAME}.log 2>&1 && cd ../runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.i ${B_OPTS} ${OPTIONS_B} >> ../${TEST_NAME}.log 2>&1 && cd .. && test -d runA/${PLTFILE} && test -d runB/${PLTFILE} && test -x ${FCOMPARE_EXE} && ! ${FCOMPARE_EXE} ${FCOMPARE_FLAGS} runA/${PLTFILE} runB/${PLTFILE}${B_CHECK}")
 
     add_test(${TEST_NAME} ${test_command})
     set_tests_properties(${TEST_NAME}
@@ -1852,24 +1876,19 @@ add_test_layout(GLS_MY25_layout GLS_MY25_layout remora_gls_correction
   "plt00003" "chk00003" "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=8 8 1024000"
   "remora.gls_P=0 remora.gls_M=1 remora.gls_N=1 remora.omp_tile_size=1024000 1024000 1024000")
 
-# remora.vert_adv_implicit, forced on everywhere by Courant limits of 0.02 (the split takes
-# most of W implicitly wherever it is not zero). Upwelling's salt is uniform and has no source,
-# so the implicit tracer solves, and the thickness they divide by, must keep it at 35.
-# 100 steps: before that W is too weak for the split to change the answer. The _engaged tests
-# make the option change the answer, so neither the extrema test nor the conservation test
-# below can pass because the split never engaged. Nothing here checks the implicit terms in
-# the tke and gls solves: salt does not depend on them, and _engaged only needs a change.
+# remora.vert_adv_implicit, forced on everywhere by low Courant limits (the split takes most of
+# W implicitly wherever it is not zero). Each test runs the case with the option off and on, and
+# requires a different answer, so its check on the "on" run cannot pass because the split never
+# engaged. Upwelling's salt is uniform and has no source, so the implicit tracer solves, and the
+# thickness they divide by, must keep it at 35. Nothing here checks the implicit terms in the
+# tke and gls solves: salt does not depend on them, and the difference only needs a change.
 compose_test_input(Upwelling_GLS_vert_adv_implicit Upwelling_GLS)
-add_test_extrema(Upwelling_GLS_vert_adv_implicit "remora_exec" "plt00100" 1e-9 salt 35 35)
-compose_test_input(Upwelling_GLS_vert_adv_implicit_engaged Upwelling_GLS)
-add_test_r_selfdiffer(Upwelling_GLS_vert_adv_implicit_engaged "remora_exec" "plt00100"
-    "remora.max_step=100 remora.plot_int=100 remora.vert_adv_implicit=false"
-    "remora.max_step=100 remora.plot_int=100 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02")
-# Three levels with refluxing, the split forced on: the tracer total must still hold.
-add_test_conservation(Advection_3L_conservation_vert_adv_implicit Advection_3L_conservation "remora_exec"
-                      "remora.max_step=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02"
-                      tracer 1e-10 below)
-compose_test_input(Advection_3L_conservation_vert_adv_implicit_engaged Advection_3L_conservation)
-add_test_r_selfdiffer(Advection_3L_conservation_vert_adv_implicit_engaged "remora_exec" "plt00020"
-    "remora.max_step=20 remora.plot_int=20 remora.vert_adv_implicit=false"
-    "remora.max_step=20 remora.plot_int=20 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02")
+add_test_r_selfdiffer(Upwelling_GLS_vert_adv_implicit "remora_exec" "plt00010"
+    "remora.vert_adv_implicit=false" ""
+    EXTREMA 1e-9 salt 35 35)
+# Two levels, subcycled, with refluxing, the split forced on: the tracer total must still hold.
+compose_test_input(Advection_ML_conservation_vert_adv_implicit Advection_ML_subcycle)
+add_test_r_selfdiffer(Advection_ML_conservation_vert_adv_implicit "remora_exec" "plt00020"
+    "remora.max_step=20 remora.plot_int=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=false"
+    "remora.max_step=20 remora.plot_int=20 remora.do_reflux=1 remora.reflux_clamp=0 remora.vert_adv_implicit=true remora.vert_adv_cu_max=0.02 remora.vert_adv_cu_max_uv=0.02"
+    CONSERVATION tracer 1e-10 below)
