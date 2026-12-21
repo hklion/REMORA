@@ -14,9 +14,8 @@ grids in regions of interest.
 
 .. warning::
 
-   Mesh refinement is **experimental**, and subcycling refined levels in time especially
-   so. Multi-level answers are not yet
-   considered production quality. Check a refined run against a single-level one at the same
+   Mesh refinement is **experimental**. Multi-level answers are not yet considered production
+   quality. Check a refined run against a single-level one at the same
    resolution before relying on it, and treat a result that only appears under refinement as
    suspect until it does.
 

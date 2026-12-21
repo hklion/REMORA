@@ -512,9 +512,7 @@ Notes
 -  **amr.max_grid_size** must be a multiple of **amr.blocking_factor**
    at every level
 
--  A finer level advances **remora.dt_ref_ratio** times per parent step (subcycling). Subcycling
-   is **experimental**: multi-level answers are not yet production quality, and a refined run
-   should be checked against a single-level one before being relied on.
+-  A finer level advances **remora.dt_ref_ratio** times per parent step (subcycling).
 
 -  **remora.dt_ref_ratio** defaults to the spatial refinement ratio but need not equal it.
    Setting it to 1 advances every level with the level-0 time step.

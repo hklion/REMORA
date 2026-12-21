@@ -2832,13 +2832,6 @@ REMORA::ReadParameters ()
         }
     }
 
-    if (max_level > 0) {
-        amrex::Print() << "WARNING: subcycling refined levels in time is EXPERIMENTAL.\n"
-                       << "         Multi-level answers are not yet considered production\n"
-                       << "         quality; check them against a single-level run before\n"
-                       << "         relying on them.\n";
-    }
-
     // Write the parent's flux straight onto DUon/DVom instead of letting the solver rebuild it
     // from the imposed velocity. See set_2d_cf_flux.
     pp.queryAdd("cf_impose_flux", cf_impose_flux);
