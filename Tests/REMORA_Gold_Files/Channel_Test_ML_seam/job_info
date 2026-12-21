@@ -1,33 +1,33 @@
 ===============================================================================
  REMORA Job Information
 ===============================================================================
-inputs file: /private/tmp/remora-gls-891.aPWEGO/source/Tests/test_files/Channel_Test_ML_seam/Channel_Test_ML_seam.i
+inputs file: /home/klion/.claude/jobs/256e43a6/tmp/goldgen/Tests/test_files/Channel_Test_ML_seam/Channel_Test_ML_seam.i
 
 number of MPI processes: 1
 
-CPU time used since start of simulation (CPU-hours): 0.000340531
+CPU time used since start of simulation (CPU-hours): 0.000746623
 
 ===============================================================================
  Plotfile Information
 ===============================================================================
-output data / time: Mon Dec 14 12:36:02 2026
-output dir:         /private/tmp/remora-gls-891.aPWEGO/merge-channel/serial
+output data / time: Mon Dec 21 09:22:10 2026
+output dir:         /home/klion/.claude/jobs/256e43a6/tmp/goldgen_run
 
 
 ===============================================================================
  Build Information
 ===============================================================================
-build date:    Dec 14 2026 12:34:24
-build machine: macOS WE52845 26.7.3 25G342 arm64
-build dir:     /tmp/remora-gls-891.aPWEGO/gcc-release/Exec
-AMReX dir:     /tmp/remora-gls-891.aPWEGO/source/Submodules/AMReX
+build date:    Dec 21 2026 09:21:59
+build machine: Linux varan 6.11.0-21-generic #21~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Feb 24 16:52:15 UTC 2 x86_64
+build dir:     /home/klion/.claude/jobs/256e43a6/tmp/goldgen_build/Exec
+AMReX dir:     /home/klion/.claude/jobs/256e43a6/tmp/goldgen/Submodules/AMReX
 
 COMP:          GNU
-COMP version:  15.2.0
+COMP version:  13.3.0
 
 
-REMORA       git hash: v1.7-395-g289a8640824e
-AMReX       git hash: 26.11-124-g1dfb2b721f04
+REMORA       git hash: v1.8-65-g9a1e0e3b2e26
+AMReX       git hash: 26.12-83-g49e10e11c367
 
 
 ===============================================================================
@@ -108,8 +108,10 @@ amrex.the_pinned_arena_init_size = 8388608
 amrex.the_pinned_arena_release_threshold = 9223372036854775807
 amrex.throw_exception = false
 amrex.use_gpu_aware_mpi = false
+amrex.use_separate_comms_arena = false
 amrex.vector_growth_factor = 1.5
 amrex.verbose = 1
+fab.do_initval = 1
 fabarray.comm_tile_size = 1024000 1024000 1024000
 fabarray.mfiter_tile_size = 16 16 1024000
 geometry.coord_sys = 0
@@ -161,6 +163,7 @@ remora.cf_avgdown_volume_weighted = 0
 remora.cf_fill_all_kcomp = 1
 remora.cf_fill_vel_after = 0
 remora.cf_flux_pc = 1
+remora.cf_flux_trend = 0
 remora.cf_impose_flux = 0
 remora.cf_print_iface = -1
 remora.cf_set_2d_bcs = 1
@@ -294,6 +297,9 @@ remora.uv_horizontal_advection_scheme = "upstream3"
 remora.uwind = 0.0
 remora.uwind_type = "analytic"
 remora.v = 0
+remora.vert_adv_cu_max = 1.0
+remora.vert_adv_cu_max_uv = 0.5
+remora.vert_adv_implicit = false
 remora.vertical_mixing_type = gls
 remora.visc2 = 0.0
 remora.vwind = 0.0
