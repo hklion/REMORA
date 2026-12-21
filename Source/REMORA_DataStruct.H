@@ -711,6 +711,12 @@ struct SolverChoice {
         } else {
             amrex::Abort("Don't know this bottom_stress_type");
         }
+        // Take the bottom drag implicitly in the corrector's vertical viscosity solve, as the
+        // 3D part of ucla-roms's IMPLICIT_BOTTOM_DRAG does: the drag rate bstr/u from the old
+        // bottom velocity acts on the new one, so one step of drag can slow the bottom layer
+        // to rest but never reverse it. Unlike ucla-roms, the 2D step still uses the explicit
+        // stress r*u_old, so the depth mean still needs dt*r/H < 2. GLS uses it too.
+        pp.queryAdd("implicit_bdrag", implicit_bdrag);
 
         amrex::Real tnu2_salt = zero;
         amrex::Real tnu2_temp = zero;
@@ -1113,6 +1119,10 @@ struct SolverChoice {
 
     // Bottom stress type
     BottomStressType bottom_stress_type;
+    // Take the bottom drag implicitly in the corrector's vertical viscosity solve. This
+    // matches the 3D part of ucla-roms's IMPLICIT_BOTTOM_DRAG. Unlike ucla-roms, the 2D step
+    // still uses the explicit stress r*u_old, so the depth mean still needs dt*r/H < 2.
+    bool implicit_bdrag = false;
 
     // Land/sea mask type
     MaskType mask_type;

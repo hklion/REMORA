@@ -131,7 +131,9 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
 - ``GLS_regrid_subcycle`` asserts exact preservation of
   retained turbulence fields, coarse latest-slot mapping into both new history slots,
   and transfer of predictor values including endpoints.
-  A new patch spanning the periodic direction must have ghosts equal to their images.
+  In a new patch spanning the periodic direction, and in one widened to span it, the ghosts
+  of the GLS fields, tracers, velocities and momentum right-hand sides must equal their
+  periodic images.
   The per-step ghost fill, given distinct constants in the two coarse history slots, must
   put the value interpolated to the fine time into the coarse-fine ghost cells of both
   fine history slots.
@@ -192,6 +194,17 @@ salinity stays uniform, and ``Advection_ML_conservation_vert_adv_implicit`` that
 subcycled run with refluxing conserves its tracer. Each also runs its case with the option off and
 fails if the answer is unchanged, so neither can pass because the split never engaged. Neither
 checks the implicit terms in the tke and gls solves.
+
+Implicit bottom drag checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R implicit_bdrag --output-on-failure`` for the three checks of
+**remora.implicit_bdrag** (see :ref:`sec:ci-implicit-bdrag-tests`).
+``DogboneAnalytic_implicit_bdrag_no_drag`` requires the option to give the explicit answer when
+there is no drag, and ``DogboneAnalytic_implicit_bdrag_engaged`` requires it to change the answer
+when there is. ``DoublyPeriodic_implicit_bdrag_long_step`` requires a wind-driven column to reach,
+at a step where explicit drag grows without bound, the steady state that explicit drag reaches at
+a quarter of that step.
 
 Adding Tests
 ~~~~~~~~~~~~

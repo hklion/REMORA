@@ -144,9 +144,13 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
             implicit_vert_adv(ybx,0,1,v,Hz,Wi,pm,pn,nnew,N,dt_lev);
         }
 
-        vert_visc_3d(xbx,1,0,u,Hz,Akv,nnew,N,dt_lev);
+        // remora.implicit_bdrag: the drag rate is bstr/u_old at the bottom
+        const bool drag_impl = solverChoice.implicit_bdrag;
+        vert_visc_3d(xbx,1,0,u,Hz,Akv,nnew,N,dt_lev,
+                     vec_bustr[lev]->const_array(mfi), xvel_old[lev]->const_array(mfi), drag_impl);
 
-        vert_visc_3d(ybx,0,1,v,Hz,Akv,nnew,N,dt_lev);
+        vert_visc_3d(ybx,0,1,v,Hz,Akv,nnew,N,dt_lev,
+                     vec_bvstr[lev]->const_array(mfi), yvel_old[lev]->const_array(mfi), drag_impl);
 
         // DC and CF are scratch here: vert_mean_3d writes the k = -1 level it reads, so
         // neither needs clearing first.

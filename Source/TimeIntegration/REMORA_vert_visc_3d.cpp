@@ -18,6 +18,15 @@ Real face_avg (Array4<Real const> const& a, int i, int j, int k) noexcept
     }
 }
 
+/** remora.implicit_bdrag: 1/(1 + dt r/Hz0) for the bottom layer, with the drag rate
+ *  r = bstr/u_old (Cd|u_b| for quadratic drag); 1 where the old bottom velocity is zero. */
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE
+Real implicit_drag_factor (Real bstr, Real ub, Real dt, Real oHz0) noexcept
+{
+    const Real r = (std::abs(ub) > Real(1.0e-12)) ? amrex::max(Real(0.0), bstr / ub) : Real(0.0);
+    return Real(1.0) / (Real(1.0) + dt * r * oHz0);
+}
+
 }
 
 /**
@@ -34,13 +43,19 @@ Real face_avg (Array4<Real const> const& a, int i, int j, int k) noexcept
  * @param[in   ] nnew       index of time step to update
  * @param[in   ] N          number of vertical levels
  * @param[in   ] dt_lev     time step at this refinement level
+ * @param[in   ] bstr       bottom stress (u or v), read only when drag_implicit
+ * @param[in   ] vel_old    old velocity (u or v), read only when drag_implicit
+ * @param[in   ] drag_implicit  take the bottom drag implicitly (remora.implicit_bdrag)
  */
 void
 REMORA::vert_visc_3d (const Box& phi_bx, const int ioff, const int joff,
                      const Array4<Real      >& phi,
                      const Array4<Real const>& Hz,
                      const Array4<Real const>& Akv,
-                     const int nnew, const int N, const Real dt_lev)
+                     const int nnew, const int N, const Real dt_lev,
+                     const Array4<Real const>& bstr,
+                     const Array4<Real const>& vel_old,
+                     const bool drag_implicit)
 {
     BL_PROFILE("REMORA::vert_visc_3d()");
     if (verbose > 1)
@@ -59,6 +74,13 @@ REMORA::vert_visc_3d (const Box& phi_bx, const int ioff, const int joff,
     // Where the face lies: 0 for a tracer at the cell center, 1 for u, 2 for v
     AMREX_ASSERT(ioff + joff <= 1);
     const int face = (ioff == 1) ? 1 : ((joff == 1) ? 2 : 0);
+
+    // remora.implicit_bdrag: the bottom layer's flux through the bed is r*phi_new(0), with
+    // the drag rate r = bstr/u_old (Cd|u_b| for quadratic drag) from the old step. Then
+    //   phi_new(0) = gam * (phi(0) + dt/Hz(0) * flux at w-level 1),  gam = 1/(1 + dt r/Hz(0)),
+    // which puts gam on the bottom layer's terms of the first row (w-level 1) of the system.
+    // gam = 1 is the zero-flux bottom. The bottom stress itself was left out of prestep.
+    const bool drag_uv = drag_implicit && face != 0;
 
     // The face values of Hz and Akv are formed where they are used.
     // Both kernels walk each column in order: on the GPU one thread per column loops over
@@ -86,16 +108,18 @@ REMORA::vert_visc_3d (const Box& phi_bx, const int ioff, const int joff,
         const Real oHzkm1 = one / Hzkm1;
         const Real oHz    = one / Hzk;
 
+        const Real gam = (drag_uv && k == 1) ? implicit_drag_factor(bstr(i,j,0), vel_old(i,j,0), dt_lev, oHzkm1) : one;
+
         const Real FC  = sixth * Hzkm1 - dt_lev * AKm1 / Hzkm1;
         const Real CFk = sixth * Hzk   - dt_lev * AKp1 / Hzk;
-        const Real BC  = third * (Hzkm1 + Hzk) + dt_lev * AK * (oHzkm1 + oHz);
+        const Real BC  = third * (Hzkm1 + Hzk) + dt_lev * AK * (gam * oHzkm1 + oHz);
 
         const Real CFm1 = (k == 1) ? zero : CF(i,j,k-1);
         const Real DCm1 = (k == 1) ? zero : DC(i,j,k-1);
 
         const Real cff = one / (BC - FC * CFm1);
         CF(i,j,k) = CFk * cff;
-        DC(i,j,k) = cff * (phi(i,j,k,nnew) - phi(i,j,k-1,nnew) - FC * DCm1);
+        DC(i,j,k) = cff * (phi(i,j,k,nnew) - gam * phi(i,j,k-1,nnew) - FC * DCm1);
     });
 
     //
@@ -119,6 +143,10 @@ REMORA::vert_visc_3d (const Box& phi_bx, const int ioff, const int joff,
         const Real flux_bot = DCk  * face_avg<IO,JO>(Akv,i,j,k  );
 
         const Real oHz = one / face_avg<IO,JO>(Hz,i,j,k);
-        phi(i,j,k) += dt_lev * oHz * (flux_top - flux_bot);
+        if (drag_uv && k == 0) {
+            phi(i,j,k) = implicit_drag_factor(bstr(i,j,0), vel_old(i,j,0), dt_lev, oHz) * (phi(i,j,k) + dt_lev * oHz * flux_top);
+        } else {
+            phi(i,j,k) += dt_lev * oHz * (flux_top - flux_bot);
+        }
     });
 }

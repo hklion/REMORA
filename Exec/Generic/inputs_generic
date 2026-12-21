@@ -363,7 +363,7 @@ remora.dry_ghost_test = <UNKNOWN_DEFAULT>
 remora.dry_ghost_value = <UNKNOWN_DEFAULT>
 
 # time step ratio between a level and its parent
-# type=Real; method=queryarr
+# type=int; method=queryarr
 remora.dt_ref_ratio = <UNKNOWN_DEFAULT>
 
 # source: Source/Biology/REMORA_ECBBiology.cpp
@@ -841,6 +841,10 @@ remora.gls_cmu0 = 0.5477
 # Cap the turbulent length scale at 0.4 times the local water-column depth, as in ROMS. Applied in every cell, after the Galperin limit in stable stratification. Set to 0 to leave the length scale uncapped.
 # type=bool; method=queryAdd
 remora.gls_length_cap = <UNKNOWN_DEFAULT>
+
+# Longest sub-step [s] for GLS's production, dissipation and vertical diffusion of tke and gls. A longer step takes equal sub-steps no longer than this. 0: one step.
+# type=Real; method=queryAdd
+remora.gls_max_dt = <UNKNOWN_DEFAULT>
 
 # source: Source/REMORA_DataStruct.H
 # type=Real; method=queryAdd

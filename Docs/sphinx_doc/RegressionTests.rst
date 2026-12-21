@@ -1324,6 +1324,45 @@ every sub-step: W then advects tke and gls ten times a step, and peak tke falls 
 m\ :sup:`2`/s\ :sup:`2`. Taking them with the sub-step in every sub-step would give 2.4e-3, close
 to the chosen form's 2.2e-3, which the test does not separate.
 
+.. _sec:ci-implicit-bdrag-tests:
+
+Implicit bottom drag tests
+--------------------------
+
+These cover **remora.implicit_bdrag**. None needs a reference file. The first two run the
+``DogboneAnalytic`` case, which has quadratic bottom drag, for 10 steps twice, with and without
+the option. The third runs a column of ``DoublyPeriodic`` to a steady state.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| DogboneAnalytic_implicit\_      | 42 15 16 | with no drag (``remora.rdrag2 = 0``), the option gives  |
+| bdrag_no_drag                   |          |                                                         |
+|                                 |          | the same answer as the explicit route                   |
++---------------------------------+----------+---------------------------------------------------------+
+| DogboneAnalytic_implicit\_      | 42 15 16 | with drag, the option changes the answer                |
+| bdrag_engaged                   |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_implicit\_       | 8 8 16   | a wind-driven column at 1200 s steps reaches the steady |
+| bdrag_long_step                 |          |                                                         |
+|                                 |          | state of explicit drag at 300 s steps, to 1e-9 m/s      |
++---------------------------------+----------+---------------------------------------------------------+
+
+With no drag the implicit bottom row of the solve reduces to the zero-flux row it replaces, and the
+stress the option leaves out of the predictor is zero, so the first test checks that the option
+changes nothing else.
+
+The column in the third test is 10 m deep, with 16 levels, the analytic Akv of about
+1e-2 m\ :sup:`2`/s, no Coriolis, linear drag ``remora.rdrag = 1e-2`` and a wind stress of
+0.1 N/m\ :sup:`2` in y. Every column is the same. At steady state the bottom stress balances the
+wind, so the bottom layer moves at ``-tau/r`` (-0.009756097561 m/s) whichever way the drag is taken,
+and the explicit and implicit routes reach the same profile, since ``r v_old = r v_new`` there. The
+test asserts that bottom value and the top layer's -0.10130859096 m/s, which explicit drag reaches
+at 300 s steps. At 1200 s, ``dt r / Hz`` is 19 in the bottom layer, and explicit drag grows without
+bound. The test fails if the drag is left out of the 3D solve (the top layer then moves at
+-0.0556 m/s), if the drag rate is doubled (-0.1148 m/s), or if the predictor keeps the explicit
+stress as well (the run grows without bound).
+
 Nightly Regression Tests on CPU
 -------------------------------
 And the following are currently tested nighly on CPU.

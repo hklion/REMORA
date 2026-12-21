@@ -54,7 +54,22 @@ void check_periodic_ghosts (const MultiFab& mf, const Geometry& geom)
     MultiFab::Subtract(exchanged, mf, 0, 0, mf.nComp(), mf.nGrowVect());
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         exchanged.norm0(0, mf.nComp(), mf.nGrowVect()) == Real(0),
-        "New GLS level has ghost cells that differ from their periodic images");
+        "Regridded level has ghost cells that differ from their periodic images");
+}
+
+// The fields besides the GLS state that a regrid interpolates from the coarse level.
+Vector<MultiFab*> state_fields (REMORA& model, int lev)
+{
+    return {model.cons_new[lev], model.xvel_new[lev], model.yvel_new[lev],
+            model.vec_ubar[lev].get(), model.vec_vbar[lev].get(),
+            model.vec_ru[lev].get(), model.vec_rv[lev].get(),
+            model.vec_ru2d[lev].get(), model.vec_rv2d[lev].get()};
+}
+
+void check_level_periodic_ghosts (REMORA& model, int lev)
+{
+    for (auto* mf : fields(model, lev)) { check_periodic_ghosts(*mf, model.Geom(lev)); }
+    for (auto* mf : state_fields(model, lev)) { check_periodic_ghosts(*mf, model.Geom(lev)); }
 }
 
 // Every ghost cell of the two history slots that lies in the domain (or its periodic images)
@@ -277,7 +292,9 @@ int main (int argc, char* argv[])
             }
             // Smooth data exposes tangential nodal interpolation errors at a periodic seam.
             const int nx = model.Geom(0).Domain().length(0);
-            for (auto* mf : coarse) {
+            Vector<MultiFab*> smooth = coarse;
+            for (auto* mf : state_fields(model, 0)) { smooth.push_back(mf); }
+            for (auto* mf : smooth) {
                 for (MFIter mfi(*mf); mfi.isValid(); ++mfi) {
                     auto values = mf->array(mfi);
                     ParallelFor(mfi.growntilebox(), mf->nComp(),
@@ -297,10 +314,18 @@ int main (int argc, char* argv[])
             model.MakeNewLevelFromCoarse(1, time, seam, seam_mapping);
             model.SetBoxArray(1, seam);
             model.SetDistributionMap(1, seam_mapping);
-            fine = fields(model, 1);
-            for (auto* mf : fine) {
-                check_periodic_ghosts(*mf, model.Geom(1));
+            check_level_periodic_ghosts(model, 1);
+            // The same when a patch covering half the periodic width is widened to all of it.
+            Box half_box = seam_box;
+            half_box.setBig(0, seam_box.length(0)/2 - 1);
+            for (const Box& b : {half_box, seam_box}) {
+                BoxArray remade(b);
+                DistributionMapping remade_mapping(remade);
+                model.RemakeLevel(1, time, remade, remade_mapping);
+                model.SetBoxArray(1, remade);
+                model.SetDistributionMap(1, remade_mapping);
             }
+            check_level_periodic_ghosts(model, 1);
             amrex::Print() << "GLS changing-layout transfer, history slots and periodic ghosts passed\n";
         }
         model.Evolve();
