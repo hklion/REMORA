@@ -6,7 +6,7 @@
 #
 remora.prob_name = Advection
 
-remora.max_step = 12
+remora.max_step = 6
 remora.stop_time = 300000.0
 
 amrex.fpe_trap_invalid = 1

@@ -36,6 +36,8 @@ While performing a ``cmake -LAH ..`` command will give descriptions of every opt
 
 **REMORA_ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files. The tests that compare plotfiles or check their extrema fail without it, and CMake warns when the tests are enabled with this option off
 
+**REMORA_ENABLE_ASSERTIONS** -- checks ``AMREX_ASSERT`` in any build type. Debug builds check them anyway. CI does not turn it on: with assertions, GCC 15 warns (-Wstringop-overflow) inside AMReX's bounds-check message in amrex::Vector, and the CI jobs fail on warnings
+
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
 **REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid, IdealRivGrid, BioToy and Dogbone tests, which read the NetCDF files in its ``IdealMiniGrid``, ``IdealRivGrid``, ``BioToy`` and ``Dogbone`` directories (see :ref:`sec:ci-netcdf-data-tests`). The tests need only the files listed in ``Tests/REMORA_data_files.txt``, from the REMORA-data commit it names, and configuring stops with an error if ``REMORA_DATA_DIR`` is set but lacks any of them. To check out just those files, as the PnetCDF workflow does:
@@ -76,6 +78,14 @@ where a regex string can be used to run specific sets of tests. ``-j`` where CTe
 parallel based on how many processes each test is specified to use and fit them into the amount of cores available
 on the machine.
 Output for the last set of tests run is available in the ``Build`` directory in ``Testing/Temporary/LastTest.log``.
+
+The tests labelled ``debug`` are a short list, about ten minutes in a Debug build, chosen to reach each
+part of the code: ``ctest -L debug``. CI runs the full suite in Release (the PnetCDF and Windows
+workflows) and only this list in Debug (the Linux GCC workflow, built without PnetCDF), where AMReX
+checks array bounds and ``AMREX_ASSERT`` and fills new arrays with NaN. The list is ``DEBUG_TESTS`` at
+the end of ``Tests/CTestList.cmake``; when new code is reached by none of its tests, add a short case
+that reaches it. The suite also passes ``fab.do_initval=1``, so Release runs fill new arrays with NaN
+as well.
 
 .. _gls-closure-tests:
 
@@ -134,6 +144,14 @@ Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
   identical final plotfiles and valid checkpoint values, including every GLS component.
 
 These tests need no NetCDF files or gold plotfiles and run with invalid-operation traps on.
+
+Six tests cover **remora.gls_max_dt** (see :ref:`sec:ci-gls-max-dt-tests`). On
+``BoundaryLayer``, a limit equal to the step must reproduce the default, and a limit of a fifth of
+the step must change the answer. With sub-steps, a stretched upwelling case at 600 s steps must stay
+close to the same case at 150 s steps (``Upwelling_GLS_stretched_gls_max_dt``), also with
+**remora.vert_adv_implicit** forced on (``Upwelling_GLS_stretched_gls_max_dt_vert_adv_implicit``).
+A negative limit, and one that needs more than 1000 sub-steps a step, must stop the run. Run them
+with ``ctest -R gls_max_dt --output-on-failure``.
 
 Whole-run comparison with ROMS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -1793,6 +1793,29 @@ These corrections change GLS solutions, including restarts from older checkpoint
 old GLS plotfile benchmarks must be regenerated. The centered fourth-order GLS
 predictor is no longer used. Tracer and momentum advection choices are separate.
 
+With **remora.gls_max_dt**, GLS takes the production, dissipation and vertical diffusion of tke
+and gls, and the mixing coefficients made from them, in equal sub-steps of the model step no
+longer than ``gls_max_dt``, all with the step's shear and stratification. Advection of tke and gls
+stays one step, including the implicit part of W with **remora.vert_adv_implicit**, which goes in
+the first sub-step for the whole step. At long steps, one step of these terms can be much longer
+than the turbulence time scale ``tke/eps`` in thin layers, and GLS then swings between too much
+mixing and a collapse to the background values. This option has no counterpart in ROMS.
+
+Choose ``gls_max_dt`` against ``tke/eps``, not against the model step. A few sub-steps can be
+worse than none: the shear and stratification stay those of the step while the mixing grows each
+sub-step, so production feeds on itself until the sub-steps are short. In the cases tried, about 8
+or more sub-steps a step were needed:
+
+- ``BoundaryLayer`` at 50 s steps: 5 sub-steps gave 4 times the peak tke of a run at 10 s steps,
+  and 20 sub-steps 1.5 times.
+- A 4 km California Current setup with 100 levels stretched toward the surface and the bottom, at
+  450 s steps: with 2 to 5 sub-steps the peak speed reached 7.6 to 14.7 m/s, not in order of the
+  sub-step count; with 8 (``gls_max_dt = 60``) it was 7.3 m/s, in a single step, against 6.5 m/s
+  at 150 s steps, and after a day the top-layer speed correlated at 0.998 with the 150 s run's.
+
+GLS's cost grows with the number of sub-steps. On that setup GLS took 13.4 s over 20 hours at 450 s
+steps with 8 sub-steps, against 8.3 s at 150 s steps with none, about 4.4 times as much a step.
+
 +----------------------------------+--------------------------------------+-------------------+----------------+
 | Parameter                        | Definition                           | Acceptable        | Default        |
 |                                  |                                      | Values            |                |
@@ -1844,6 +1867,16 @@ predictor is no longer used. Tracer and momentum advection choices are separate.
 |                                  | stable stratification. Set to 0 to   |                   |                |
 |                                  |                                      |                   |                |
 |                                  | leave the length scale uncapped.     |                   |                |
++----------------------------------+--------------------------------------+-------------------+----------------+
+| **remora.gls_max_dt**            | Longest sub-step [s] for GLS's       | Non-negative real | 0              |
+|                                  |                                      |                   |                |
+|                                  | production, dissipation and vertical | number            |                |
+|                                  |                                      |                   |                |
+|                                  | diffusion of tke and gls. A longer   |                   |                |
+|                                  |                                      |                   |                |
+|                                  | step takes equal sub-steps no longer |                   |                |
+|                                  |                                      |                   |                |
+|                                  | than this. 0: one step.              |                   |                |
 +----------------------------------+--------------------------------------+-------------------+----------------+
 | **remora.Akk_bak**               | Initial/minimum value of Akk         | Real number       | 5.0e-6         |
 |                                  |                                      |                   |                |

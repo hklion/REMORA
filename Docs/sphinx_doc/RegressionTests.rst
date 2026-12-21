@@ -52,39 +52,6 @@ Results from the nightly GPU tests can be found here: `GPU tests`_
 
 .. _`GPU tests`: https://ccse.lbl.gov/pub/GpuRegressionTesting/REMORA
 
-GLS benchmark updates
-~~~~~~~~~~~~~~~~~~~~~
-
-The corrected GLS equations change the answers for cases that use GLS vertical
-mixing. The CI references are ``BoundaryLayer``, ``Channel_Test``,
-``Channel_Test_ML_seam`` and ``Upwelling_GLS``. Regenerate them with the same input
-decks and output step; compare runs with different MPI layouts before replacing
-references. The independent closure checks in :ref:`gls-closure-tests` establish
-the equations separately from these snapshots.
-
-Each dated nightly results directory publishes ``REMORA-tests.ini``. Test detail
-pages publish the actual input, auxiliary NetCDF files, command, source hashes and
-comparison command. For example, the `CPU configuration from 2026-11-19
-<https://ccse.lbl.gov/pub/RegressionTesting1/REMORA/2026-11-19/REMORA-tests.ini>`_
-and `GPU configuration from 2026-11-19
-<https://ccse.lbl.gov/pub/GpuRegressionTesting/REMORA/2026-11-19/REMORA-tests.ini>`_
-identify these benchmark roots on the test machines:
-
-- CPU: ``/scratch/AMReX_RegTesting/rt-REMORA/REMORA-benchmarks``.
-- GPU: ``/home/regtester/RegTesting/rt-REMORA/REMORA-GPU-benchmarks``.
-
-Refresh the BoundaryLayer, ChannelTest, Upwelling_GLS (including Canuto A/B), and
-BioToy families, including their restart and layout variants. BioToy explicitly
-disables the cap in its base input; its ``GLSLengthCap`` variant enables it.
-IdealRivGrid's published input uses analytic mixing, so it only needs a GLS
-benchmark update if GLS is enabled. CoupleToERF enables GLS in its ocean input but
-is absent from these nightly configurations; its coupled benchmarks are separate.
-
-Benchmark replacement runs on each test machine with its compiler, AMReX revision
-and CPU/GPU configuration. Locally generated outputs are candidates for review,
-not replacements for the other architecture's benchmarks. When copying a nightly
-configuration for local validation, change its paths and disable email delivery.
-
 Continuous Integration (CI) Tests
 ---------------------------------
 
@@ -600,8 +567,6 @@ control, above it. The bounds come from measurement.
 |                                       |            | 1e-6                                           |
 +---------------------------------------+------------+------------------------------------------------+
 | Advection_3L_conservation             | tracer     | the same as the first, with three levels       |
-+---------------------------------------+------------+------------------------------------------------+
-| Advection_3L_conservation_control     | tracer     | the same as the second, with three levels      |
 +---------------------------------------+------------+------------------------------------------------+
 | Advection_conservation_baseline       | tracer,    | on one level, both drift below 1e-12           |
 |                                       |            |                                                |
@@ -1300,6 +1265,64 @@ test also runs its case with the option off and fails if the answer is unchanged
 
 The Upwelling case uses GLS, but nothing here checks the implicit terms in the tke and gls solves: the
 salinity does not depend on them, and the comparison with the option off only needs the answer to change.
+
+.. _sec:ci-gls-max-dt-tests:
+
+GLS sub-step tests
+------------------
+
+These cover **remora.gls_max_dt**. None needs a reference file. The first two run the
+``BoundaryLayer`` case, which uses GLS with 50 s steps, for 10 steps twice; ``tke`` and ``gls`` are
+added to the plotfile, so the comparison sees them directly. The next two run ``Upwelling_GLS``
+stretched to 100 levels at 600 s steps for one day, the second with **remora.vert_adv_implicit**
+too. The last two check that bad values stop the run.
+
++---------------------------------+----------+---------------------------------------------------------+
+| Test                            | nx ny nz | What it asserts                                         |
++=================================+==========+=========================================================+
+| BoundaryLayer_gls_max_dt\_      | 39 4 30  | a limit equal to the step (50 s) gives one sub-step and |
+| one_substep                     |          |                                                         |
+|                                 |          | the same answer as the default                          |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_gls_max_dt\_      | 39 4 30  | a limit of 10 s gives five sub-steps and changes the    |
+| engaged                         |          |                                                         |
+|                                 |          | answer                                                  |
++---------------------------------+----------+---------------------------------------------------------+
+| Upwelling_GLS_stretched\_       | 8 80 100 | with 60 s sub-steps, the along-channel velocity's       |
+| gls_max_dt                      |          |                                                         |
+|                                 |          | extremes are within 0.012 m/s of a 150 s run's, and tke |
+|                                 |          |                                                         |
+|                                 |          | stays below 0.012 m\ :sup:`2`/s\ :sup:`2`               |
++---------------------------------+----------+---------------------------------------------------------+
+| Upwelling_GLS_stretched\_       | 8 80 100 | the same with the implicit split forced on (limits of   |
+| gls_max_dt_vert_adv_implicit    |          |                                                         |
+|                                 |          | 0.02): the answer changes, and peak tke stays within    |
+|                                 |          |                                                         |
+|                                 |          | 7e-4 of the run without the split (2.1e-3)              |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_gls_max_dt\_      | 39 4 30  | a negative ``gls_max_dt`` stops the run                 |
+| negative_abort                  |          |                                                         |
++---------------------------------+----------+---------------------------------------------------------+
+| BoundaryLayer_gls_max_dt\_      | 39 4 30  | a ``gls_max_dt`` of 0.01 s, 5000 sub-steps a step,      |
+| too_many_abort                  |          |                                                         |
+|                                 |          | stops the run (the limit is 1000)                       |
++---------------------------------+----------+---------------------------------------------------------+
+
+The stretched case (``theta_s = theta_b = 6``, ``tcline`` 25 m) is where GLS misbehaves at long
+steps. The channel is uniform along x, so 8 cells in x give the same answer as the base case's 41.
+After one day at 600 s steps without sub-steps, tke peaks at 0.017 m\ :sup:`2`/s\ :sup:`2` and the
+along-channel flow ranges over -0.445 to 0.037 m/s. A run at 150 s steps gives 6.1e-4
+m\ :sup:`2`/s\ :sup:`2` and -0.293 to 0.015 m/s, and the test's run, with 60 s sub-steps, 2.1e-3
+m\ :sup:`2`/s\ :sup:`2` and -0.287 to 0.005 m/s. The test fails without sub-steps, on both
+variables, and also when the sub-steps after the first skip weighting tke and gls by the layer
+thickness: tke then reaches 0.87 m\ :sup:`2`/s\ :sup:`2` and the flow only -0.088 m/s.
+
+With **remora.vert_adv_implicit**, the implicit part of W enters the tke and gls solves of the
+first sub-step only, with the whole step, so advection of tke and gls stays one step and a uniform
+tke or gls stays uniform. The combined test fails if those terms are taken with the whole step in
+every sub-step: W then advects tke and gls ten times a step, and peak tke falls to 8.1e-4
+m\ :sup:`2`/s\ :sup:`2`. Taking them with the sub-step in every sub-step would give 2.4e-3, close
+to the chosen form's 2.2e-3, which the test does not separate.
 
 Nightly Regression Tests on CPU
 -------------------------------

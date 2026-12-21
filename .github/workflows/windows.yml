@@ -26,7 +26,7 @@ jobs:
       run: |
         cmake -S . -B build `
           -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/REMORA/install `
-          -DCMAKE_BUILD_TYPE:STRING=Debug `
+          -DCMAKE_BUILD_TYPE:STRING=Release `
           -DREMORA_DIM:STRING=3 `
           -DREMORA_ENABLE_MPI:BOOL=OFF `
           -DREMORA_ENABLE_TESTS:BOOL=ON `
@@ -36,9 +36,11 @@ jobs:
 
     - name: Compile and Link
       run: |
-        cmake --build build --parallel 2 --verbose
+        cmake --build build --config Release --parallel 2 --verbose
 
+    # The full suite, in Release: the Visual Studio generator builds Debug unless told
+    # otherwise. The Debug-only checks run on the Linux GCC job's shorter "debug" list.
     - name: CMake Tests # see file REMORA/Tests/CTestList.cmake
       run: |
-        ctest -L regression -VV
+        ctest -C Release -L regression -VV
       working-directory: ${{runner.workspace}}/REMORA/build
