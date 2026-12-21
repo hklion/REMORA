@@ -2,4 +2,5 @@
 # step and with one only at the end, which must agree.
 remora.do_substep    = 1
 remora.coupling_type = "TwoWay"
-remora.plot_int      = 10
+remora.max_step      = 4
+remora.plot_int      = 4

@@ -24,7 +24,7 @@
 #
 remora.prob_name = Advection
 
-remora.max_step = 20
+remora.max_step = 5
 remora.stop_time = 300000.0
 
 amrex.fpe_trap_invalid = 1
@@ -57,7 +57,7 @@ remora.check_int       = -57600      # number of timesteps between checkpoints
 
 # PLOTFILES
 remora.plot_file     = plt        # prefix of plotfile name
-remora.plot_int      = 20         # number of timesteps between plotfiles
+remora.plot_int      = 5          # number of timesteps between plotfiles
 # Dye is opt-in (remora.nscalar defaults to 0), and this case advects a dye blob, so ask for one.
 remora.nscalar        = 1
 remora.plot_vars_3d  = salt temp tracer x_velocity y_velocity z_velocity

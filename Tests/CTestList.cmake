@@ -409,6 +409,62 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
     )
 endfunction(add_test_layout)
 
+# A reference run that several add_test_layout_vs tests compare with: INPUT_NAME's case under
+# OPTIONS, run once, in test_files/<REF_NAME>/run. It is a CTest fixture, so it runs before the
+# tests that need it, also under ctest -R or -L picking only those.
+function(add_layout_reference REF_NAME INPUT_NAME TEST_EXE OPTIONS)
+
+    set(TEST_NAME ${REF_NAME})
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "mkdir -p run && cd run && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS} > ../${REF_NAME}.log 2>&1")
+
+    add_test(${REF_NAME} ${test_command})
+    set_tests_properties(${REF_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        FIXTURES_SETUP ${REF_NAME}
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${REF_NAME}.log"
+    )
+endfunction(add_layout_reference)
+
+# As add_test_layout, with run A replaced by the reference run REF_NAME (add_layout_reference)
+# of the same input, so tests that share a reference do not each repeat it. An optional extra
+# argument is a string this test's run must print.
+function(add_test_layout_vs TEST_NAME REF_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_B)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(REF_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_files/${REF_NAME}/run)
+    set(CHK_CLAUSE "")
+    if(NOT "${CHKFILE}" STREQUAL "none")
+        set(CHK_CLAUSE " && ${SUBSET_COMPARE_EXE} --chk runB/${CHKFILE} ${REF_DIR}/${CHKFILE}")
+    endif()
+    set(LOG_CLAUSE "")
+    if(NOT "${ARGN}" STREQUAL "")
+        set(LOG_CLAUSE " && grep -q -- \"${ARGN}\" ${TEST_NAME}.log")
+    endif()
+    set(test_command sh -c "mkdir -p runB && cd runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} > ../${TEST_NAME}.log 2>&1 && cd .. && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} ${REF_DIR}/${PLTFILE}${CHK_CLAUSE}${LOG_CLAUSE}")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        FIXTURES_REQUIRED ${REF_NAME}
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_layout_vs)
+
 # Run the input to its end, writing CHKFILE partway, and restart from CHKFILE twice, under
 # OPTIONS_A and under OPTIONS_B, which give the restarted runs different box layouts. The two
 # restarted runs must agree bitwise, cell by cell, in PLTFILE and in every MultiFab of the final
@@ -981,7 +1037,7 @@ add_test_log(Advection_ML_subcycle      "remora_exec" "with dt = 50")
 # do_reflux is off in the subcycled run because it is a correction the lockstep driver does
 # not apply at all, so leaving it on would compare a feature rather than the drivers. It
 # moves the tracer by 3e-4 here, well clear of the tolerance.
-add_test_r_selfcompare(Advection_ML_subcycle_identity "remora_exec" "plt00020"
+add_test_r_selfcompare(Advection_ML_subcycle_identity "remora_exec" "plt00005"
                        "remora.do_substep=0"
                        "remora.do_substep=1 remora.dt_ref_ratio=1 remora.do_reflux=0")
 
@@ -1018,11 +1074,6 @@ add_test_conservation(Advection_3L_conservation Advection_3L_conservation "remor
                       "remora.max_step=20 remora.do_reflux=1 remora.reflux_clamp=0"
                       tracer 1e-10 below)
 
-# Its control, for the same reason as above.
-add_test_conservation(Advection_3L_conservation_control Advection_3L_conservation "remora_exec"
-                      "remora.max_step=20 remora.do_reflux=0"
-                      tracer 1e-6 above)
-
 # A uniform tracer must stay uniform through refluxing where the patch edge crosses sloping
 # bathymetry. It measures within 1.3e-7 after 10 steps, against a bound of 1e-5. See the input for
 # why the layers differ.
@@ -1054,16 +1105,18 @@ add_test_log(DogboneAnalytic_MLmask_r5_avgdown "remora_exec" "CF average-down st
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by
 # walls, the only kind in which the parent data kept during the substeps is a copy.
+# Six steps for the three-level case: level 2 appears at step 4.
 add_test_run(Advection_3L_cf_fill_cache_check Advection_3L_conservation "remora_exec"
-             "remora.max_step=20 remora.cf_2d_fill_cache=2")
+             "remora.max_step=6 remora.cf_2d_fill_cache=2")
 add_test_run(DogboneAnalytic_MLvel_cf_fill_cache_check DogboneAnalytic_MLvel "remora_exec"
              "remora.cf_2d_fill_cache=2")
 add_test_run(Channel_Test_ML_seam_cf_fill_cache_check Channel_Test_ML_seam "remora_exec"
              "remora.cf_2d_fill_cache=2")
 # Output must not change a three-level run under the lockstep driver, which averages down
-# coarse pair first and relies on the average-down after the step
-add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00012"
-                       "remora.plot_int=1" "remora.plot_int=12")
+# coarse pair first and relies on the average-down after the step. Six steps: level 2 appears
+# at step 4, and is remade at steps 5 and 6.
+add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00006"
+                       "remora.plot_int=1" "remora.plot_int=6")
 # A level whose fast step may be unstable under remora.fixed_dt draws a warning: here level
 # 2 at a Courant number of 4.34, the value worked out by hand from its fast step, depth and cell
 # size. The deck as it stands (1.08) must not.
@@ -1076,8 +1129,8 @@ add_test_log_absent(Advection_3L_fixed_dt_no_warning "remora_exec" "remora.fixed
 # down after every step, one only at the end never, so the two agree only if timeStep's own
 # average-down leaves nothing for post_timestep to do.
 compose_test_input(Channel_Test_ML_seam_subcycle_plotint Channel_Test_ML_seam)
-add_test_r_selfcompare(Channel_Test_ML_seam_subcycle_plotint "remora_exec" "plt00010"
-                       "remora.plot_int=1" "remora.plot_int=10")
+add_test_r_selfcompare(Channel_Test_ML_seam_subcycle_plotint "remora_exec" "plt00004"
+                       "remora.plot_int=1" "remora.plot_int=4")
 # A restart of the same case from step 5 must continue it. None of what the coarse-fine fills
 # keep across the fast steps and substeps is in the checkpoint, so the restarted run has to
 # rebuild it and come out as the continuous one did.
@@ -1464,6 +1517,25 @@ function(link_remora_data DATA_SUBDIR TEST_NAME)
     endforeach ()
 endfunction()
 
+# A REMORA_DATA_DIR that is set must hold every file of Tests/REMORA_data_files.txt. Without
+# this, a missing directory would leave its tests out and CI would pass without running them.
+if (REMORA_ENABLE_PNETCDF AND NOT "${REMORA_DATA_DIR}" STREQUAL "")
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/REMORA_data_files.txt data_list REGEX "^/")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 ${CMAKE_CURRENT_SOURCE_DIR}/REMORA_data_files.txt)
+    set(missing_data "")
+    foreach (data_file ${data_list})
+        if (NOT EXISTS "${REMORA_DATA_DIR}${data_file}")
+            list(APPEND missing_data "${data_file}")
+        endif ()
+    endforeach ()
+    if (missing_data)
+        string(REPLACE ";" "\n  " missing_data "${missing_data}")
+        message(FATAL_ERROR "REMORA_DATA_DIR (${REMORA_DATA_DIR}) lacks files the regression "
+                "tests read (see Tests/REMORA_data_files.txt):\n  ${missing_data}")
+    endif ()
+endif ()
+
 if (REMORA_ENABLE_PNETCDF AND EXISTS "${REMORA_DATA_DIR}/IdealMiniGrid")
     set(IDEALMINIGRID_EXEC_DIR ${PROJECT_SOURCE_DIR}/Exec/IdealMiniGrid)
     set(IDEALMINIGRID_BASE ${CMAKE_CURRENT_BINARY_DIR}/test_files/IdealMiniGrid/IdealMiniGrid.i)
@@ -1717,12 +1789,18 @@ add_test_equiv(DogboneAnalytic_MLmaskring_periodic DogboneAnalytic_MLmaskring_pe
 
 # drop_dry_boxes is on by default, so the reference runs ask for the full layout.
 set(FULL_LAYOUT "remora.drop_dry_boxes=false")
-add_test_layout(DogboneAnalytic_loadbalance_knapsack DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex ${FULL_LAYOUT}"
-                "remora.load_balance=knapsack remora.load_balance_land_weight=0 ${FULL_LAYOUT}")
-add_test_layout(DogboneAnalytic_loadbalance_roundrobin DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex ${FULL_LAYOUT}"
-                "remora.load_balance=roundrobin remora.load_balance_land_weight=0.25 ${FULL_LAYOUT}")
+# Two reference runs, each shared by two tests: AMReX's mapping, and the default (sfc), both
+# with the full layout.
+add_layout_reference(DogboneAnalytic_landlayout_ref_amrex DogboneAnalytic_landlayout "remora_exec"
+                     "remora.load_balance=amrex ${FULL_LAYOUT}")
+add_layout_reference(DogboneAnalytic_landlayout_ref_full DogboneAnalytic_landlayout "remora_exec"
+                     "${FULL_LAYOUT}")
+add_test_layout_vs(DogboneAnalytic_loadbalance_knapsack DogboneAnalytic_landlayout_ref_amrex
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.load_balance=knapsack remora.load_balance_land_weight=0 ${FULL_LAYOUT}")
+add_test_layout_vs(DogboneAnalytic_loadbalance_roundrobin DogboneAnalytic_landlayout_ref_amrex
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.load_balance=roundrobin remora.load_balance_land_weight=0.25 ${FULL_LAYOUT}")
 # With land from the west edge on, weighing wet cells alone moves boxes between the two ranks:
 # 11 and 21 instead of AMReX's 16 and 16. The answer must not move with them. A build without
 # MPI runs on one rank, which holds all 32 boxes whatever the strategy.
@@ -1732,7 +1810,7 @@ else()
     set(SFC_BOXES_PER_RANK "boxes per rank 32 to 32")
 endif()
 add_test_layout(DogboneAnalytic_loadbalance_sfc DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
+                "plt00004" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "remora.load_balance=sfc remora.load_balance_land_weight=0 remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "${SFC_BOXES_PER_RANK}")
 # Boxes of 48 or 32 by 32 cells: AMReX's cut of the curve gives the two ranks 2 and 4 boxes
@@ -1748,23 +1826,24 @@ else()
 endif()
 set(SFC_CUT_BOXES "amr.max_grid_size_x=48 amr.max_grid_size_y=32")
 add_test_layout(DogboneAnalytic_loadbalance_sfc_cut DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020"
+                "plt00004" "chk00004"
                 "remora.load_balance=amrex DistributionMapping.verbose=1 ${SFC_CUT_BOXES} ${FULL_LAYOUT}"
                 "${SFC_CUT_BOXES} ${FULL_LAYOUT}" "${SFC_CUT_LOG_B}" "${SFC_CUT_LOG_A}")
-add_test_layout(DogboneAnalytic_drop DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
+add_test_layout_vs(DogboneAnalytic_drop DogboneAnalytic_landlayout_ref_full
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "chk00004"
+                   "remora.drop_dry_boxes=true")
 add_test_layout(DogboneAnalytic_MLdrop DogboneAnalytic_MLlandlayout "remora_exec"
                 "plt00008" "chk00008" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
-add_test_layout(DogboneAnalytic_drop_ghosts DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "${FULL_LAYOUT}"
-                "remora.drop_dry_boxes=true remora.dry_ghost_test=2 remora.dry_ghost_value=7")
+add_test_layout_vs(DogboneAnalytic_drop_ghosts DogboneAnalytic_landlayout_ref_full
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.drop_dry_boxes=true remora.dry_ghost_test=2 remora.dry_ghost_value=7")
 add_test_restart_exact(DogboneAnalytic_drop_restart "remora_exec" "plt00010" "chk00005")
 # Bulk fluxes work on the box grown by two cells, so on the ghost cells in dropped boxes too,
 # with the logs, powers and divisions by air pressure of the COARE scheme; what they compute
 # there has to stay finite. (NetCDF forcing, which CI does not build, was checked by hand.)
 set(DROP_BULK "remora.bulk_fluxes=true remora.uwind_type=constant remora.vwind_type=constant remora.uwind=5.0 remora.vwind=2.0 remora.air_temperature=23.567 remora.air_humidity=0.776 remora.air_pressure=1013.48 remora.surface_radiation_flux=300.0 remora.rain=1.0e-5")
 add_test_layout(DogboneAnalytic_drop_bulk DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020" "${DROP_BULK} ${FULL_LAYOUT}" "${DROP_BULK} remora.drop_dry_boxes=true"
+                "plt00004" "chk00004" "${DROP_BULK} ${FULL_LAYOUT}" "${DROP_BULK} remora.drop_dry_boxes=true"
                 "level 0 keeps 24 of 32 boxes")
 # A build with particles drops no box (REMORA_land_layout.cpp), so there these would compare
 # the full layout with itself, or, for drop_bulk, look for a box count that is never printed

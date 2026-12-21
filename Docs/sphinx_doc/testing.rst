@@ -40,12 +40,18 @@ While performing a ``cmake -LAH ..`` command will give descriptions of every opt
 
 **REMORA_ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully, and the unit tests in ``Tests/Unit``
 
-**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid, IdealRivGrid, BioToy and Dogbone tests, which read the NetCDF files in its ``IdealMiniGrid``, ``IdealRivGrid``, ``BioToy`` and ``Dogbone`` directories (see :ref:`sec:ci-netcdf-data-tests`). Only those directories are needed:
+**REMORA_DATA_DIR** -- path to a checkout of `REMORA-data <https://github.com/remora-ocean/REMORA-data>`_. In a build with ``REMORA_ENABLE_PNETCDF``, it adds the IdealMiniGrid, IdealRivGrid, BioToy and Dogbone tests, which read the NetCDF files in its ``IdealMiniGrid``, ``IdealRivGrid``, ``BioToy`` and ``Dogbone`` directories (see :ref:`sec:ci-netcdf-data-tests`). The tests need only the files listed in ``Tests/REMORA_data_files.txt``, from the REMORA-data commit it names, and configuring stops with an error if ``REMORA_DATA_DIR`` is set but lacks any of them. To check out just those files, as the PnetCDF workflow does:
 
 ::
 
-  git clone --depth 1 --filter=blob:none --sparse https://github.com/remora-ocean/REMORA-data.git
-  git -C REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy Dogbone
+  list=<REMORA>/Tests/REMORA_data_files.txt
+  sha=$(sed -n 's/^# commit //p' $list)
+  git clone --depth 1 --filter=blob:none --no-checkout https://github.com/remora-ocean/REMORA-data.git
+  git -C REMORA-data fetch --depth 1 --filter=blob:none origin $sha
+  git -C REMORA-data sparse-checkout set --no-cone --stdin < $list
+  git -C REMORA-data checkout --detach $sha
+
+When a test starts reading another REMORA-data file, or the data move to a newer commit, update ``Tests/REMORA_data_files.txt``.
 
 
 Building the Tests
