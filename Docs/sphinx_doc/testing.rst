@@ -195,6 +195,17 @@ subcycled run with refluxing conserves its tracer. Each also runs its case with 
 fails if the answer is unchanged, so neither can pass because the split never engaged. Neither
 checks the implicit terms in the tke and gls solves.
 
+Implicit bottom drag checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run ``ctest -R implicit_bdrag --output-on-failure`` for the three checks of
+**remora.implicit_bdrag** (see :ref:`sec:ci-implicit-bdrag-tests`).
+``DogboneAnalytic_implicit_bdrag_no_drag`` requires the option to give the explicit answer when
+there is no drag, and ``DogboneAnalytic_implicit_bdrag_engaged`` requires it to change the answer
+when there is. ``DoublyPeriodic_implicit_bdrag_long_step`` requires a wind-driven column to reach,
+at a step where explicit drag grows without bound, the steady state that explicit drag reaches at
+a quarter of that step.
+
 Adding Tests
 ~~~~~~~~~~~~
 

@@ -33,6 +33,7 @@ using namespace amrex;
  * @param[in   ] N        number of vertical levels
  * @param[in   ] lambda   weighting coefficient for the newest (implicit) time step derivatives
  * @param[in   ] dt_lev   time step at this level
+ * @param[in   ] bstr_implicit  leave out the bottom flux: vert_visc_3d takes the drag implicitly
  */
 
 void
@@ -50,7 +51,8 @@ REMORA::prestep_diffusion (const Box& vel_bx, const Box& gbx,
                           const Array4<Real const>& pm,
                           const Array4<Real const>& pn,
                           const int iic, const int ntfirst, const int nnew, int nstp, int nrhs, int N,
-                          const Real lambda, const Real dt_lev)
+                          const Real lambda, const Real dt_lev,
+                          const bool bstr_implicit)
 {
     BL_PROFILE("REMORA::prestep_diffusion()");
 
@@ -103,10 +105,10 @@ REMORA::prestep_diffusion (const Box& vel_bx, const Box& gbx,
 
         Real FC_lo, FC_hi;
         if (expl_c.value == 0) {
-            FC_lo = (k == 0) ? dt_lev*bstr(i,j,0) : zero;
+            FC_lo = (k == 0 && !bstr_implicit) ? dt_lev*bstr(i,j,0) : zero;
             FC_hi = (k == N) ? dt_lev*sstr(i,j,0) : zero;
         } else {
-            FC_lo = (k == 0) ? dt_lev*bstr(i,j,0) : FCb(i,j,0);
+            FC_lo = (k == 0) ? (bstr_implicit ? zero : dt_lev*bstr(i,j,0)) : FCb(i,j,0);
             if (k == N) {
                 FC_hi = dt_lev*sstr(i,j,0);
             } else {

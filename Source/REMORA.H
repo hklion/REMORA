@@ -1289,7 +1289,8 @@ public:
                         const amrex::Array4<amrex::Real const>& pm,
                         const amrex::Array4<amrex::Real const>& pn,
                         const int iic, const int ntfirst, const int nnew, int nstp, int nrhs, int N,
-                        const amrex::Real lambda, const amrex::Real dt_lev);
+                        const amrex::Real lambda, const amrex::Real dt_lev,
+                        const bool bstr_implicit = false);
 
     /** \brief Calculate effects of vertical viscosity or diffusivity */
     void vert_visc_3d (const amrex::Box& bx,
@@ -1298,7 +1299,10 @@ public:
                        const amrex::Array4<amrex::Real const>& Hz,
                        const amrex::Array4<amrex::Real const>& Akv,
                        const int nnew, const int N,
-                       const amrex::Real dt_lev);
+                       const amrex::Real dt_lev,
+                       const amrex::Array4<amrex::Real const>& bstr = amrex::Array4<amrex::Real const>{},
+                       const amrex::Array4<amrex::Real const>& vel_old = amrex::Array4<amrex::Real const>{},
+                       const bool drag_implicit = false);
 
     /** \brief Vertical volume flux W from the horizontal mass flux divergence */
     static void compute_W (const amrex::Box& bx2d,

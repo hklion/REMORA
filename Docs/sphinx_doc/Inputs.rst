@@ -1778,6 +1778,23 @@ List of drag-related parameters
 |                                   |                                          |                   |                |
 |                                   | coefficient of momentum                  | number            |                |
 +-----------------------------------+------------------------------------------+-------------------+----------------+
+| **remora.implicit_bdrag**         | Take the bottom drag implicitly in the   | true / false      | false          |
+|                                   |                                          |                   |                |
+|                                   | 3D velocity's vertical viscosity solve   |                   |                |
+|                                   |                                          |                   |                |
+|                                   | (the 2D step stays explicit)             |                   |                |
++-----------------------------------+------------------------------------------+-------------------+----------------+
+
+With **remora.implicit_bdrag**, the bottom drag acts on the new bottom velocity in the 3D
+velocity's vertical viscosity solve, instead of as an explicit stress. This matches the 3D part of
+ucla-roms's ``IMPLICIT_BOTTOM_DRAG``. The drag rate ``r = bstr/u`` (``Cd |u|`` for quadratic drag,
+``rdrag`` for linear) comes from the old step. So one step of drag can slow the bottom layer to rest
+but never reverse it, which explicit drag does when ``dt r / Hz`` exceeds 2 in a thin bottom layer.
+
+Unlike ucla-roms, the depth-averaged (2D) step still uses the explicit stress ``r u_old``, held for
+the whole 3D step, so the depth mean still needs ``dt r / H`` below 2, with ``H`` the water depth.
+ucla-roms avoids that limit by building the 2D step's forcing from the new, already damped bottom
+velocity, which needs the 3D solve to run before the 2D step. GLS also uses the explicit stress.
 
 
 .. _list-of-parameters-gls:
