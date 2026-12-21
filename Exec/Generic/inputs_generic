@@ -206,6 +206,10 @@ remora.cf_fill_vel_after = <UNKNOWN_DEFAULT>
 # type=int; method=queryAdd
 remora.cf_flux_pc = <UNKNOWN_DEFAULT>
 
+# source: Source/REMORA.cpp
+# type=int; method=queryAdd
+remora.cf_flux_trend = <UNKNOWN_DEFAULT>
+
 # Write the parent's flux straight onto DUon/DVom instead of letting the solver rebuild it from the imposed velocity. See set_2d_cf_flux.
 # type=int; method=queryAdd
 remora.cf_impose_flux = <UNKNOWN_DEFAULT>
@@ -359,7 +363,7 @@ remora.dry_ghost_test = <UNKNOWN_DEFAULT>
 remora.dry_ghost_value = <UNKNOWN_DEFAULT>
 
 # time step ratio between a level and its parent
-# type=unknown; method=queryarr
+# type=Real; method=queryarr
 remora.dt_ref_ratio = <UNKNOWN_DEFAULT>
 
 # source: Source/Biology/REMORA_ECBBiology.cpp
