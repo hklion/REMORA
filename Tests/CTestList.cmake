@@ -1088,6 +1088,17 @@ compose_test_input_from_file(Seamount_ML_uniform_salt_control
 add_test_r_selfdiffer(Seamount_ML_uniform_salt_control "remora_exec" "plt00010"
                       "remora.do_reflux=1" "remora.do_reflux=0")
 
+# A dye where the cells are not all the same width. Every case above has uniform pm and pn, so
+# the register gives the coarse cell next to the patch the right amount whatever area it weights
+# the fine fluxes by. Here only the receiving cell's own pm*pn does (#961): the 20 steps conserve
+# to below what 12 digits resolve, and weighting by the face average of pm*pn drifts 2.3e-9.
+add_test_conservation(BoundaryLayer_ML_conservation BoundaryLayer_ML_conservation "remora_exec"
+                      "remora.do_reflux=1" tracer 1e-10 below)
+
+# Its control, for the same reason as the others: without refluxing the run drifts 4.9e-8.
+add_test_conservation(BoundaryLayer_ML_conservation_control BoundaryLayer_ML_conservation "remora_exec"
+                      "remora.do_reflux=0" tracer 1e-8 above)
+
 # The fine-to-coarse velocity average must be ROMS's fine2coarse mean over ratio x ratio fine
 # faces. check_cf_avgdown recomputes it the way ROMS does and aborts past check_cf_tol, so
 # reaching the printed line, which it prints only once the fine velocity is nonzero, is the

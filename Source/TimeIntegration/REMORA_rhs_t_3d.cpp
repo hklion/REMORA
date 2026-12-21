@@ -170,21 +170,21 @@ REMORA::rhs_t_3d (int lev, const Box& bx,
         });
     }
 
-    // Hand the same fluxes to the flux register, scaled so its internal dt/dx reproduces
-    // the dt*pm*pn of the update below. REMORA's divergence uses the receiving cell's metric, not a face
-    // one, so the face weight is an average: exact where pm and pn are uniform.
+    // Hand the same fluxes to the flux register, scaled so its internal dt/dx gives dt*FX: the
+    // tracer that crosses the face in the step, with no metric. The update below divides by
+    // the receiving cell's own area (pm*pn), and which cell receives the correction is only
+    // known once it is applied, so reflux_to applies pm*pn there. A face average of pm*pn here
+    // would be exact only where pm and pn are uniform.
     if (fx_reg) {
         const Real dx0 = geom[lev].CellSize(0);
         const Real dx1 = geom[lev].CellSize(1);
         ParallelFor(surroundingNodes(bx,0), [=] AMREX_GPU_DEVICE (int i, int j, int k)
         {
-            Real w = Real(0.5) * (pm(i-1,j,0)*pn(i-1,j,0) + pm(i,j,0)*pn(i,j,0));
-            fx_reg(i,j,k) = FX(i,j,k) * w * dx0;
+            fx_reg(i,j,k) = FX(i,j,k) * dx0;
         });
         ParallelFor(surroundingNodes(bx,1), [=] AMREX_GPU_DEVICE (int i, int j, int k)
         {
-            Real w = Real(0.5) * (pm(i,j-1,0)*pn(i,j-1,0) + pm(i,j,0)*pn(i,j,0));
-            fy_reg(i,j,k) = FE(i,j,k) * w * dx1;
+            fy_reg(i,j,k) = FE(i,j,k) * dx1;
         });
     }
 
