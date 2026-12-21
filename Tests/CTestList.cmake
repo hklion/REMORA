@@ -409,6 +409,62 @@ function(add_test_layout TEST_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_A
     )
 endfunction(add_test_layout)
 
+# A reference run that several add_test_layout_vs tests compare with: INPUT_NAME's case under
+# OPTIONS, run once, in test_files/<REF_NAME>/run. It is a CTest fixture, so it runs before the
+# tests that need it, also under ctest -R or -L picking only those.
+function(add_layout_reference REF_NAME INPUT_NAME TEST_EXE OPTIONS)
+
+    set(TEST_NAME ${REF_NAME})
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(test_command sh -c "mkdir -p run && cd run && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS} > ../${REF_NAME}.log 2>&1")
+
+    add_test(${REF_NAME} ${test_command})
+    set_tests_properties(${REF_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        FIXTURES_SETUP ${REF_NAME}
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${REF_NAME}.log"
+    )
+endfunction(add_layout_reference)
+
+# As add_test_layout, with run A replaced by the reference run REF_NAME (add_layout_reference)
+# of the same input, so tests that share a reference do not each repeat it. An optional extra
+# argument is a string this test's run must print.
+function(add_test_layout_vs TEST_NAME REF_NAME INPUT_NAME TEST_EXE PLTFILE CHKFILE OPTIONS_B)
+
+    setup_test(${INPUT_NAME})
+
+    resolve_test_exe("${TEST_DIR}" "${TEST_EXE}" TEST_EXE)
+
+    set(REF_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_files/${REF_NAME}/run)
+    set(CHK_CLAUSE "")
+    if(NOT "${CHKFILE}" STREQUAL "none")
+        set(CHK_CLAUSE " && ${SUBSET_COMPARE_EXE} --chk runB/${CHKFILE} ${REF_DIR}/${CHKFILE}")
+    endif()
+    set(LOG_CLAUSE "")
+    if(NOT "${ARGN}" STREQUAL "")
+        set(LOG_CLAUSE " && grep -q -- \"${ARGN}\" ${TEST_NAME}.log")
+    endif()
+    set(test_command sh -c "mkdir -p runB && cd runB && ${MPI_COMMANDS} ${TEST_EXE} ${CURRENT_TEST_BINARY_DIR}/${INPUT_NAME}.i ${RUNTIME_OPTIONS} ${OPTIONS_B} > ../${TEST_NAME}.log 2>&1 && cd .. && ${SUBSET_COMPARE_EXE} runB/${PLTFILE} ${REF_DIR}/${PLTFILE}${CHK_CLAUSE}${LOG_CLAUSE}")
+
+    add_test(${TEST_NAME} ${test_command})
+    set_tests_properties(${TEST_NAME}
+        PROPERTIES
+        TIMEOUT 5400
+        PROCESSORS ${NP}
+        WORKING_DIRECTORY "${CURRENT_TEST_BINARY_DIR}/"
+        LABELS "regression"
+        FIXTURES_REQUIRED ${REF_NAME}
+        ATTACHED_FILES_ON_FAIL "${CURRENT_TEST_BINARY_DIR}/${TEST_NAME}.log"
+    )
+endfunction(add_test_layout_vs)
+
 # Run the input to its end, writing CHKFILE partway, and restart from CHKFILE twice, under
 # OPTIONS_A and under OPTIONS_B, which give the restarted runs different box layouts. The two
 # restarted runs must agree bitwise, cell by cell, in PLTFILE and in every MultiFab of the final
@@ -1714,12 +1770,18 @@ add_test_equiv(DogboneAnalytic_MLmaskring_periodic DogboneAnalytic_MLmaskring_pe
 
 # drop_dry_boxes is on by default, so the reference runs ask for the full layout.
 set(FULL_LAYOUT "remora.drop_dry_boxes=false")
-add_test_layout(DogboneAnalytic_loadbalance_knapsack DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex ${FULL_LAYOUT}"
-                "remora.load_balance=knapsack remora.load_balance_land_weight=0 ${FULL_LAYOUT}")
-add_test_layout(DogboneAnalytic_loadbalance_roundrobin DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex ${FULL_LAYOUT}"
-                "remora.load_balance=roundrobin remora.load_balance_land_weight=0.25 ${FULL_LAYOUT}")
+# Two reference runs, each shared by two tests: AMReX's mapping, and the default (sfc), both
+# with the full layout.
+add_layout_reference(DogboneAnalytic_landlayout_ref_amrex DogboneAnalytic_landlayout "remora_exec"
+                     "remora.load_balance=amrex ${FULL_LAYOUT}")
+add_layout_reference(DogboneAnalytic_landlayout_ref_full DogboneAnalytic_landlayout "remora_exec"
+                     "${FULL_LAYOUT}")
+add_test_layout_vs(DogboneAnalytic_loadbalance_knapsack DogboneAnalytic_landlayout_ref_amrex
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.load_balance=knapsack remora.load_balance_land_weight=0 ${FULL_LAYOUT}")
+add_test_layout_vs(DogboneAnalytic_loadbalance_roundrobin DogboneAnalytic_landlayout_ref_amrex
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.load_balance=roundrobin remora.load_balance_land_weight=0.25 ${FULL_LAYOUT}")
 # With land from the west edge on, weighing wet cells alone moves boxes between the two ranks:
 # 11 and 21 instead of AMReX's 16 and 16. The answer must not move with them. A build without
 # MPI runs on one rank, which holds all 32 boxes whatever the strategy.
@@ -1729,7 +1791,7 @@ else()
     set(SFC_BOXES_PER_RANK "boxes per rank 32 to 32")
 endif()
 add_test_layout(DogboneAnalytic_loadbalance_sfc DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
+                "plt00004" "none" "remora.load_balance=amrex remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "remora.load_balance=sfc remora.load_balance_land_weight=0 remora.prob.mask_x_lo=-100. ${FULL_LAYOUT}"
                 "${SFC_BOXES_PER_RANK}")
 # Boxes of 48 or 32 by 32 cells: AMReX's cut of the curve gives the two ranks 2 and 4 boxes
@@ -1745,23 +1807,24 @@ else()
 endif()
 set(SFC_CUT_BOXES "amr.max_grid_size_x=48 amr.max_grid_size_y=32")
 add_test_layout(DogboneAnalytic_loadbalance_sfc_cut DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020"
+                "plt00004" "chk00004"
                 "remora.load_balance=amrex DistributionMapping.verbose=1 ${SFC_CUT_BOXES} ${FULL_LAYOUT}"
                 "${SFC_CUT_BOXES} ${FULL_LAYOUT}" "${SFC_CUT_LOG_B}" "${SFC_CUT_LOG_A}")
-add_test_layout(DogboneAnalytic_drop DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
+add_test_layout_vs(DogboneAnalytic_drop DogboneAnalytic_landlayout_ref_full
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "chk00004"
+                   "remora.drop_dry_boxes=true")
 add_test_layout(DogboneAnalytic_MLdrop DogboneAnalytic_MLlandlayout "remora_exec"
                 "plt00008" "chk00008" "${FULL_LAYOUT}" "remora.drop_dry_boxes=true")
-add_test_layout(DogboneAnalytic_drop_ghosts DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "none" "${FULL_LAYOUT}"
-                "remora.drop_dry_boxes=true remora.dry_ghost_test=2 remora.dry_ghost_value=7")
+add_test_layout_vs(DogboneAnalytic_drop_ghosts DogboneAnalytic_landlayout_ref_full
+                   DogboneAnalytic_landlayout "remora_exec" "plt00004" "none"
+                   "remora.drop_dry_boxes=true remora.dry_ghost_test=2 remora.dry_ghost_value=7")
 add_test_restart_exact(DogboneAnalytic_drop_restart "remora_exec" "plt00010" "chk00005")
 # Bulk fluxes work on the box grown by two cells, so on the ghost cells in dropped boxes too,
 # with the logs, powers and divisions by air pressure of the COARE scheme; what they compute
 # there has to stay finite. (NetCDF forcing, which CI does not build, was checked by hand.)
 set(DROP_BULK "remora.bulk_fluxes=true remora.uwind_type=constant remora.vwind_type=constant remora.uwind=5.0 remora.vwind=2.0 remora.air_temperature=23.567 remora.air_humidity=0.776 remora.air_pressure=1013.48 remora.surface_radiation_flux=300.0 remora.rain=1.0e-5")
 add_test_layout(DogboneAnalytic_drop_bulk DogboneAnalytic_landlayout "remora_exec"
-                "plt00020" "chk00020" "${DROP_BULK} ${FULL_LAYOUT}" "${DROP_BULK} remora.drop_dry_boxes=true"
+                "plt00004" "chk00004" "${DROP_BULK} ${FULL_LAYOUT}" "${DROP_BULK} remora.drop_dry_boxes=true"
                 "level 0 keeps 24 of 32 boxes")
 # A build with particles drops no box (REMORA_land_layout.cpp), so there these would compare
 # the full layout with itself, or, for drop_bulk, look for a box count that is never printed

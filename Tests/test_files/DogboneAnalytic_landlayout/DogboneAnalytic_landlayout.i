@@ -5,7 +5,8 @@
 # all-land level-0 boxes left out (remora.drop_dry_boxes), compared on the kept boxes.
 remora.prob_name = DogboneAnalytic
 
-remora.max_step = 20
+# 4 steps: what the layout gets wrong shows in the cells next to a box edge within a step.
+remora.max_step = 4
 
 # PROBLEM SIZE & GEOMETRY
 remora.prob_lo     =   0.       0.  -10.
@@ -35,11 +36,11 @@ remora.v             = 0
 
 # CHECKPOINT FILES
 remora.check_file      = chk
-remora.check_int       = 20
+remora.check_int       = 4
 
 # PLOTFILES
 remora.plot_file     = plt
-remora.plot_int      = 20
+remora.plot_int      = 4
 remora.plot_vars_3d  = salt temp x_velocity y_velocity z_velocity
 remora.plotfile_type = amrex
 
