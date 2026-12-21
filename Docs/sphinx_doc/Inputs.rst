@@ -525,7 +525,10 @@ Notes
 -  **remora.do_reflux** (default 1) corrects the coarse tracer with the finer level's
    accumulated advective flux at their interface. As in ROMS's ``correct_tracer``, the correction
    is summed over each coarse column next to the interface and spread uniformly through it; land
-   columns take none. It needs **remora.coupling_type** = TwoWay to have any effect.
+   columns take none. The register holds the tracer that crossed each face, and the correction
+   divides it by the receiving coarse cell's own area (``pm*pn``), as ROMS does, so the coarse
+   level gains what the fine level lost on a curvilinear grid too. It needs
+   **remora.coupling_type** = TwoWay to have any effect.
 
 -  **remora.reflux_clamp** (default 1) stops that correction driving a tracer negative, matching
    what ROMS does in ``correct_tracer_tile``. Set it to 0 to let the correction through unaltered.

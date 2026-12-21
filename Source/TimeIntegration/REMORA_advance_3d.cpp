@@ -337,6 +337,16 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
     // and add directly. Each rank decides for itself: either path writes only the rank's
     // own register patches and makes no MPI calls.
     bool defer_fine_add = refluxing && lev > 0 && OpenMP::get_max_threads() > 1;
+
+    // FineAdd divides each fine flux by the product of the refinement ratios, which makes a
+    // flux per unit area of fine face one per unit area of coarse face. The register here holds
+    // the tracer that crosses each face (rhs_t_3d), which adds up over the fine faces without
+    // that factor, so multiply the step by the same product to cancel it.
+    Real fine_add_dt = dt_lev;
+    if (refluxing && lev > 0) {
+        const IntVect& rr = ref_ratio[lev-1];
+        fine_add_dt = dt_lev * Real(AMREX_D_TERM(rr[0],*rr[1],*rr[2]));
+    }
     if (defer_fine_add) {
         const IntVect rr = ref_ratio[lev-1];
         bool aligned = true;
@@ -440,7 +450,7 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
                 getAdvFluxReg(lev+1)->CrseAdd(mfi, flux, dx, dt_lev, RunOn::Device);
             }
             if (lev > 0 && !defer_fine_add) {
-                getAdvFluxReg(lev)->FineAdd(mfi, flux, dx, dt_lev, RunOn::Device);
+                getAdvFluxReg(lev)->FineAdd(mfi, flux, dx, fine_add_dt, RunOn::Device);
             } else if (lev > 0) {
                 // nodaltilebox gives each face to exactly one tile
                 for (int d = 0; d < AMREX_SPACEDIM; ++d) {
@@ -474,7 +484,7 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
                 ftile[d].template copy<RunOn::Device>(vec_reflux_flux[lev][d][mfi], 0, 0, ncons);
                 flux[d] = &ftile[d];
             }
-            getAdvFluxReg(lev)->FineAdd(mfi, flux, dx, dt_lev, RunOn::Device);
+            getAdvFluxReg(lev)->FineAdd(mfi, flux, dx, fine_add_dt, RunOn::Device);
             Gpu::streamSynchronize();
         }
     }

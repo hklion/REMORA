@@ -552,8 +552,8 @@ came out 32 m low because the nodal data was not refined in z to match.
 Conservation tests
 ------------------
 
-``Advection`` is doubly periodic and ``DogboneAnalytic`` is closed by slip walls, so nothing can leave
-either domain and the totals of tracer and volume have to hold. Each lane runs 20 steps and asserts the
+``Advection`` is doubly periodic, and ``DogboneAnalytic`` and ``BoundaryLayer_ML_conservation`` are
+closed by slip walls, so nothing can leave any of these domains and the totals of tracer and volume have to hold. Each lane runs 20 steps and asserts the
 relative drift of a total in the integrated-quantity log against a bound, either below it or, for a
 control, above it. The bounds come from measurement.
 
@@ -592,6 +592,14 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       |            | 1e-11                                          |
 +---------------------------------------+------------+------------------------------------------------+
+| BoundaryLayer_ML_conservation         | tracer     | on a grid whose cell width varies, with        |
+|                                       |            |                                                |
+|                                       |            | refluxing, the drift is below 1e-10            |
++---------------------------------------+------------+------------------------------------------------+
+| BoundaryLayer_ML_conservation_control | tracer     | without refluxing, the same run drifts above   |
+|                                       |            |                                                |
+|                                       |            | 1e-8                                           |
++---------------------------------------+------------+------------------------------------------------+
 
 The controls are what make the bounds mean something: if one ever passes by conserving, its case has
 stopped exercising the correction its partner is asserting, and the partner is proving nothing.
@@ -600,6 +608,13 @@ lanes exist because the correction at the level-1/level-2 interface has to be ac
 level-1 steps before it is applied; a two-level case refluxes once per step of its only coarse level,
 and so passes whether or not that accumulation is right. The single-level baseline is exact, so the AMR
 bounds are measured against roundoff rather than against an unknown scheme error.
+
+Every other multi-level case has uniform ``pm`` and ``pn``, where the coarse cell next to the patch
+receives the right correction whatever area the fine fluxes are weighted by. ``BoundaryLayer``'s cell
+width grows by nearly a factor of four across the domain, so only the receiving cell's own ``pm*pn``
+conserves there. Its case, with walls in place of the open east boundary, E-P off and a passive dye that
+starts with the salinity's profile, conserves the dye to below what 12 digits resolve; weighting by the
+face average of ``pm*pn``, as the register once did, drifts 2.3e-9 in 20 steps.
 
 Volume is the integral of the free surface, so what costs it is how that surface is written in the fine
 ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every leapfrog record plus

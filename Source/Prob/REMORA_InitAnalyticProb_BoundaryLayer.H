@@ -28,7 +28,9 @@
             state(i,j,k,Temp_comp)=T0+Real(6.25)*val1;
             state(i,j,k,Salt_comp)=S0-Real(0.75)*val1;
 
-            if (l_do_dye) { state(i, j, k,Tracer_comp) = zero; }
+            // The dye takes the salinity's profile, from 0 at the surface to 1.5 at depth, so
+            // a run that asks for one has a total to conserve (BoundaryLayer_ML_conservation).
+            if (l_do_dye) { state(i, j, k,Tracer_comp) = Real(0.75) * (one - val1); }
         });
 
         const Box& xbx = surroundingNodes(bx,0);

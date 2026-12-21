@@ -467,7 +467,10 @@ REMORA::reflux_to (int lev)
 
     BL_PROFILE("REMORA::reflux_to()");
 
-    // The register holds the correction in Hz*t units, the form the tracer is advanced in.
+    // The register holds the correction as tracer per layer, the fine fluxes summed over the
+    // substeps less the coarse flux, each times its step (rhs_t_3d). Dividing by the coarse
+    // cell's own area, as its update did, puts it in Hz*t units, the form the tracer is
+    // advanced in. Any other area would give the cell more or less than the fine level lost.
     // Reflux into a scratch fab and divide that down, rather than scaling the level into
     // those units and back: that round trip is inexact for about a tenth of cells, which
     // perturbs cells the correction never reached and leaves the clamp below unable to tell
@@ -488,6 +491,8 @@ REMORA::reflux_to (int lev)
         Array4<Real const> const& dc = dcons.const_array(mfi);
         Array4<Real const> const& hz = vec_Hz[lev]->const_array(mfi);
         Array4<Real const> const& mskr = vec_mskr[lev]->const_array(mfi);
+        Array4<Real const> const& pm = vec_pm[lev]->const_array(mfi);
+        Array4<Real const> const& pn = vec_pn[lev]->const_array(mfi);
 
         const Box& bx = mfi.tilebox();
 
@@ -510,7 +515,7 @@ REMORA::reflux_to (int lev)
             // D is positive here. An optimized CPU build may evaluate this on columns that
             // return above too; flooring |D| keeps the division valid there without making a
             // tiny divisor of a negative D.
-            const Real dcol = dsum / amrex::max(amrex::Math::abs(D),
+            const Real dcol = dsum * pm(i,j,0) * pn(i,j,0) / amrex::max(amrex::Math::abs(D),
                                                 std::numeric_limits<Real>::min());
             for (int k = 0; k <= N; ++k) {
                 c(i,j,k,n) += dcol;
