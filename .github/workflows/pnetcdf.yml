@@ -158,17 +158,3 @@ jobs:
       run: |
         ctest -L "regression|unit" --output-on-failure
       working-directory: ${{runner.workspace}}/REMORA/build-pnetcdf
-
-    # Temporary diagnostic for PR #988: print the logs of the Dogbone conservation runs.
-    - name: Print Dogbone conservation logs
-      if: failure()
-      run: |
-        for t in DogboneAnalytic_energy DogboneAnalytic_ML_conservation; do
-          d=Tests/test_files/$t
-          echo "===== $t.log (last 80 lines)"
-          tail -n 80 $d/$t.log || true
-          for b in $d/Backtrace*; do
-            [ -f "$b" ] && { echo "===== $b"; head -n 60 "$b"; }
-          done
-        done
-      working-directory: ${{runner.workspace}}/REMORA/build-pnetcdf
