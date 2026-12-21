@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -323,9 +324,13 @@ REMORA::estTimeStep(int level) const
                                       amrex::Math::abs(u(i,j,k,1)) * pn(i,j,0));
 
             // Hz is the true thickness of this terrain-following layer; the geometry's
-            // uniform dz is the thickness of a sigma level, not of a cell.
+            // uniform dz is the thickness of a sigma level, not of a cell. The floor keeps
+            // the division finite where Hz is zero, which optimized GCC builds evaluate
+            // despite the guard; a positive Hz is never below it.
+            const Real w_rate = amrex::Math::abs(u(i,j,k,2))
+                              / amrex::max(Hz(i,j,k), std::numeric_limits<Real>::min());
             if (Hz(i,j,k) > zero) {
-                inv_adv = amrex::max(inv_adv, amrex::Math::abs(u(i,j,k,2)) / Hz(i,j,k));
+                inv_adv = amrex::max(inv_adv, w_rate);
             }
             return {inv_adv};
         });
