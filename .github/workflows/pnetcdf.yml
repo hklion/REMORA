@@ -101,12 +101,19 @@ jobs:
         restore-keys: |
              ccache-${{ github.workflow }}-${{ github.job }}-git-
 
-    # Some regression tests read their NetCDF files from REMORA-data
+    # Some regression tests read their NetCDF files from REMORA-data. Check out only the files
+    # Tests/REMORA_data_files.txt lists, from the commit it names, so a change to REMORA-data
+    # cannot change these tests without a REMORA commit.
     - name: Get REMORA-data
       run: |
-        git clone --depth 1 --filter=blob:none --sparse \
-          https://github.com/remora-ocean/REMORA-data.git ${{runner.workspace}}/REMORA-data
-        git -C ${{runner.workspace}}/REMORA-data sparse-checkout set IdealMiniGrid IdealRivGrid BioToy Dogbone
+        list=${{github.workspace}}/Tests/REMORA_data_files.txt
+        data=${{runner.workspace}}/REMORA-data
+        sha=$(sed -n 's/^# commit //p' $list)
+        git clone --depth 1 --filter=blob:none --no-checkout \
+          https://github.com/remora-ocean/REMORA-data.git $data
+        git -C $data fetch --depth 1 --filter=blob:none origin $sha
+        git -C $data sparse-checkout set --no-cone --stdin < $list
+        git -C $data checkout --detach $sha
 
     - name: Configure CMake
       run: |

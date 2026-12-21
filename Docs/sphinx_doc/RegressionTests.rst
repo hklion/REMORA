@@ -915,8 +915,8 @@ NetCDF data tests
 
 These tests read the grid, initial state, boundary data, wind forcing and climatology from the
 NetCDF files in REMORA-data's ``IdealMiniGrid`` directory. They are registered only in PnetCDF
-builds whose ``REMORA_DATA_DIR`` holds that directory; the PnetCDF PR workflow makes a sparse
-clone of it. Each test is an input from ``Exec/IdealMiniGrid`` with the additions in its test
+builds whose ``REMORA_DATA_DIR`` holds that directory; the PnetCDF PR workflow checks out the
+files listed in ``Tests/REMORA_data_files.txt``, at the commit it names. Each test is an input from ``Exec/IdealMiniGrid`` with the additions in its test
 directory, and runs 100 steps, as in the nightly suite, unless the table says otherwise. All but
 ``IdealMiniGrid_restart``, ``IdealMiniGrid_frc_latlon``, ``IdealMiniGridClim_ML`` and
 ``IdealMiniGrid_ML_restart_layout`` compare the final plotfile against a stored reference.
