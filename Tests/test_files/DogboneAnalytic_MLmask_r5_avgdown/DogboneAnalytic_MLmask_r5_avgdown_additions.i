@@ -10,7 +10,6 @@
 # not the plain mean of the row means. The bump in the free surface, inside the patch, makes
 # the velocity nonzero from the start.
 remora.check_cf_avgdown = 1
-remora.do_substep    = 1
 amr.ref_ratio_vect   = 5 5 1
 remora.prob.zeta_bump = true
 remora.prob.mask_x_lo = 440.

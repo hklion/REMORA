@@ -14,8 +14,8 @@ grids in regions of interest.
 
 .. warning::
 
-   Mesh refinement is **experimental**, and subcycling refined levels in time
-   (``remora.do_substep = 1``, the default) especially so. Multi-level answers are not yet
+   Mesh refinement is **experimental**, and subcycling refined levels in time especially
+   so. Multi-level answers are not yet
    considered production quality. Check a refined run against a single-level one at the same
    resolution before relying on it, and treat a result that only appears under refinement as
    suspect until it does.
@@ -49,7 +49,7 @@ cells beyond the periodic edge are refilled from the coarser level, which for ``
 
 Newly refined cells are interpolated from the coarser level: the current state at the
 current time, and the previous step's tracers at the time of the fine level's previous step,
-which with ``remora.do_substep = 1`` lies between the coarser level's last two steps. A
+which lies between the coarser level's last two steps. A
 level that a regrid removes and a later regrid makes again is filled the same way. It keeps
 counting its steps, though, so its first step after it returns uses the time scheme of a
 later step, which reads the previous step's tracers and the right-hand sides of earlier
@@ -63,8 +63,7 @@ the predictor (component 2) from coarse component 2. Retained cells keep all thr
 components. Levels made at startup initialize the closure as usual.
 
 Each step, the coarse-fine ghost cells of both fine TKE and GLS history slots are filled
-from the coarse previous and latest slots. With ``remora.do_substep = 1`` these are
-interpolated in time to the fine level's time; in lockstep the coarse latest state is used.
+from the coarse previous and latest slots, interpolated in time to the fine level's time.
 The predictor comes from coarse component 2.
 
 Static Mesh Refinement
@@ -496,8 +495,7 @@ REMORA therefore computes them once and replays them:
   end-of-step snapshot pair (``remora.cf_time_interp_zeta``) once the parent has stored it.
   Removing a level frees its entries.
 
-The replay is used with the subcycled driver only (``remora.do_substep = 1``), one
-component at a time, and for ``ubar`` and ``vbar`` only when the coarse-fine fill patchers
+The replay is used one component at a time, and for ``ubar`` and ``vbar`` only when the coarse-fine fill patchers
 set the interface faces first (``remora.cf_width`` and ``remora.cf_set_width`` at least 0).
 It saves the parent exchange and interpolation on all but the first fast step of each
 substep; the results are bitwise identical to recomputing every time.

@@ -10,4 +10,4 @@ remora.seam.in_box_hi = 95000. 150000. 0.
 # The first regrid after the restart comes at step 6
 amr.regrid_int = 2
 amr.max_grid_size = 64
-remora.do_substep = 0
+remora.dt_ref_ratio = 1

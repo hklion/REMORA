@@ -22,5 +22,4 @@ amr.regrid_int = 2
 amr.max_grid_size = 64
 
 # A child takes its boundary flux and free surface from its parent, interpolated in time
-remora.do_substep = 1
 remora.time_interp_flux = true

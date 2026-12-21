@@ -1,7 +1,7 @@
 # ------------------  INPUTS TO MAIN PROGRAM  -------------------
 #
-# Setting remora.do_substep and its deprecated amr.do_substep alias together is an error
-# rather than a silent precedence rule, since the two would otherwise disagree invisibly.
+# remora.do_substep chose the removed lockstep driver when 0. Left at 1 in an old input it
+# changes nothing, but the run says so, so the line can be removed.
 #
 remora.prob_name = Advection
 
@@ -24,7 +24,6 @@ remora.ndtfast  = 10
 
 # TIME SUBCYCLING
 remora.do_substep = 1
-amr.do_substep = 0
 
 # DIAGNOSTICS & VERBOSITY
 remora.sum_interval   = 10       # timesteps between computing mass

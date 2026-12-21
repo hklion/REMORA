@@ -18,8 +18,8 @@ CTest labels these tests ``regression``. In a build without PnetCDF, they
 
 The GLS correction checks additionally test upstream fluxes, thickness-weighted
 advection floors, implicit-solve floors, and the stability limiter against independent
-reference calculations. A Seamount case checks tile independence, and moving-patch
-cases check adaptive restart in lockstep and subcycling. ``GLS_regrid_floors``
+reference calculations. A Seamount case checks tile independence, and a moving-patch
+case checks adaptive restart. ``GLS_regrid_floors``
 checks the turbulence floors in valid and ghost cells after ratio-five remapping.
 See :ref:`gls-closure-tests`.
 
@@ -437,20 +437,16 @@ assertion on it would be pinned to roundoff.
 Time subcycling tests
 ---------------------
 
-These cover ``remora.do_substep``, under which each refined level advances with its own time step. The
-answers on the default path are pinned by the ``Advection_ML`` and ``DogboneAnalytic_ML`` reference lanes;
-these lanes assert what those cannot -- that subcycling actually engages, that the subcycling and lockstep
-drivers agree where they should, and that the assumptions underneath the coarse-fine treatment hold.
+These cover subcycling, under which each refined level advances with its own time step. The answers are
+pinned by the ``Advection_ML`` and ``DogboneAnalytic_ML`` reference lanes; these lanes assert what those
+cannot -- that subcycling actually engages, and that the assumptions underneath the coarse-fine treatment
+hold.
 Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100``, ratio 2).
 
 +---------------------------------+----------+---------------------------------------------------------+
 | Test                            | nx ny nz | What it asserts                                         |
 +=================================+==========+=========================================================+
 | Advection_ML_subcycle           | 80 80 16 | level 1 is advanced with ``dt = 50``                    |
-+---------------------------------+----------+---------------------------------------------------------+
-| Advection_ML_subcycle\_         | 80 80 16 | at a time-step ratio of 1, the subcycling driver        |
-| identity                        |          |                                                         |
-|                                 |          | reproduces the lockstep driver                          |
 +---------------------------------+----------+---------------------------------------------------------+
 | DogboneAnalytic_ML_subcycle     | 42 15 16 | subcycling engages at ratio 3 over varying bathymetry,  |
 |                                 |          |                                                         |
@@ -480,25 +476,25 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 |                                 |          |                                                         |
 |                                 |          | reproduce ``z_phys_nd`` on every level                  |
 +---------------------------------+----------+---------------------------------------------------------+
-| Advection_ML_do_substep_alias   | 80 80 16 | the old ``amr.do_substep`` spelling is still read, and  |
-|                                 |          |                                                         |
-|                                 |          | warns that it is deprecated                             |
+| Advection_ML_do_substep\_       | 80 80 16 | ``remora.do_substep = 1`` warns that it no longer has   |
+| ignored                         |          |                                                         |
+|                                 |          | any effect                                              |
 +---------------------------------+----------+---------------------------------------------------------+
-| Advection_ML_do_substep_both\_  | 80 80 16 | setting both ``remora.do_substep`` and                  |
-| abort                           |          |                                                         |
-|                                 |          | ``amr.do_substep`` is rejected                          |
+| Advection_ML_do_substep\_       | 80 80 16 | ``amr.do_substep = 0``, which asked for the removed     |
+| removed_abort                   |          |                                                         |
+|                                 |          | lockstep driver, stops the run                          |
 +---------------------------------+----------+---------------------------------------------------------+
-| Channel_Test_ML_remake\_        | 20 60 10 | remaking level 1 on smaller boxes that cover the same   |
-| lockstep                        |          |                                                         |
-|                                 |          | cells leaves the answer bitwise unchanged, in lockstep  |
-+---------------------------------+----------+---------------------------------------------------------+
-| Channel_Test_3L_remake\_        | 20 60 10 | the same with subcycling for levels 1 and 2, where      |
+| Channel_Test_3L_remake\_        | 20 60 10 | remaking levels 1 and 2 on smaller boxes that cover the |
 | subcycle                        |          |                                                         |
-|                                 |          | level 2 interpolates level 1's history in time          |
+|                                 |          | same cells leaves the answer bitwise unchanged; level 2 |
+|                                 |          |                                                         |
+|                                 |          | interpolates level 1's history in time                  |
 +---------------------------------+----------+---------------------------------------------------------+
-| Channel_Test_ML_remake\_        | 20 60 10 | the same in lockstep with a patch that stops one coarse |
+| Channel_Test_ML_remake\_        | 20 60 10 | the same for level 1 at ``remora.dt_ref_ratio = 1``,    |
 | gap                             |          |                                                         |
-|                                 |          | cell short of its own periodic image                    |
+|                                 |          | with a patch that stops one coarse cell short of its    |
+|                                 |          |                                                         |
+|                                 |          | own periodic image                                      |
 +---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_remake\_        | 20 60 10 | the subcycled one with level 2 growing to a wall in the |
 | grow                            |          |                                                         |
@@ -524,22 +520,12 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | return_new                      |          |                                                         |
 |                                 |          | the first time, to 2e-3                                 |
 +---------------------------------+----------+---------------------------------------------------------+
-| DoublyPeriodic_ML_regrid\_      | 20 40 16 | in a uniform current, a level removed and made again    |
-| return                          |          |                                                         |
-|                                 |          |                                                         |
-|                                 |          | when its step count and its parent's are both even      |
-|                                 |          |                                                         |
-|                                 |          | leaves the vertical velocity zero, in lockstep          |
-+---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
 | grow_restart                    |          |                                                         |
 |                                 |          | continues the run bitwise                               |
 +---------------------------------+----------+---------------------------------------------------------+
 
-``Advection_ML_subcycle_identity`` is the load-bearing one: it separates a broken driver from the answer
-changes subcycling legitimately makes. ``remora.do_reflux`` is off in its subcycled run, because
-refluxing is a correction the lockstep driver does not apply at all, and leaving it on would compare a
-feature rather than the drivers. ``Advection`` has a flat bottom, so the water depth matches across the
+``Advection`` has a flat bottom, so the water depth matches across the
 interface and the mass-flux boundary condition reduces to the interpolation it replaces; the Dogbone
 lane, with varying bathymetry and ratio 3, is the one that exercises it.
 
@@ -627,7 +613,9 @@ control, above it. The bounds come from measurement.
 |                                       |            |                                                |
 |                                       | energy     | drifts above 5e-3                              |
 +---------------------------------------+------------+------------------------------------------------+
-| DogboneAnalytic_ML_conservation       | volume     | the default subcycling path drifts below 1e-7  |
+| DogboneAnalytic_ML_conservation       | volume     | the default subcycling path drifts below 1e-7, |
+|                                       |            |                                                |
+|                                       |            | and above 1e-8 as its control                  |
 +---------------------------------------+------------+------------------------------------------------+
 | DogboneAnalytic_ML_conservation_cons  | volume     | with the two ghost-band free-surface options   |
 |                                       |            |                                                |
@@ -638,9 +626,6 @@ control, above it. The bounds come from measurement.
 |                                       |            | ``remora.cf_impose_flux``, the drift is below  |
 |                                       |            |                                                |
 |                                       |            | 1e-11                                          |
-+---------------------------------------+------------+------------------------------------------------+
-| DogboneAnalytic_ML_conservation\_     | volume     | the lockstep driver drifts above 1e-7          |
-| lockstep                              |            |                                                |
 +---------------------------------------+------------+------------------------------------------------+
 
 The controls are what make the bounds mean something: if one ever passes by conserving, its case has
@@ -655,9 +640,7 @@ Volume is the integral of the free surface, so what costs it is how that surface
 ghost band. By default REMORA writes it as ROMS's ``put_refine2d`` does -- every leapfrog record plus
 ``Zt_avg1`` (``remora.cf_fill_all_kcomp``), interpolated onto the child's sub-time
 (``remora.cf_time_interp_zeta``) -- and neither preserves volume: the default path measures 2.9e-8, and
-with both off the drift falls to 2.0e-9. The lockstep driver interpolates the parent's ubar at the
-interface instead of imposing its time-averaged flux and drifts 2.0e-6, which is what separates the two
-drivers in this case.
+with both off the drift falls to 2.0e-9.
 
 .. _sec:ci-flux-trend-tests:
 

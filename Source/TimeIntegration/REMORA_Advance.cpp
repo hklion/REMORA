@@ -19,7 +19,7 @@ REMORA::Advance (int lev, Real time, Real dt_lev, int iteration, int ncycle)
     BL_PROFILE("REMORA::Advance()");
 
     // Start the correction lev+1 will contribute to, before any flux is added to it.
-    if (do_reflux && do_substep && lev < finest_level &&
+    if (do_reflux && lev < finest_level &&
         solverChoice.coupling_type == CouplingType::two_way) {
         getAdvFluxReg(lev+1)->reset();
     }
@@ -70,7 +70,7 @@ REMORA::Advance (int lev, Real time, Real dt_lev, int iteration, int ncycle)
     // barotropic transport the parent imposed, while its shear is still the profile the
     // parent handed over at the start of the step. Nothing reconciles the two, so the
     // interface carries a depth-uniform offset that AverageDownTo then pushes onto the
-    // parent. Neither driver reconciles them unless this knob is set.
+    // parent. They stay unreconciled unless this knob is set.
     if (cf_fill_vel_after && lev > 0) {
         FillPatch(lev, time + dt_lev, *xvel_new[lev], xvel_new, xvel_bc(),
                   BdyVars::u, 0, true, true);
@@ -79,8 +79,7 @@ REMORA::Advance (int lev, Real time, Real dt_lev, int iteration, int ncycle)
     }
 
     //***************************************************
-    //Hand the completed step to a finer level. Only timeStep reaches this;
-    //timeStepML registers its own coarse data inline.
+    //Hand the completed step to a finer level.
     //***************************************************
     register_coarse_data(lev, time, dt_lev);
 }

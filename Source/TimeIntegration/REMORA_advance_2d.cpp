@@ -719,7 +719,7 @@ REMORA::advance_2d (int lev,
     }
 
     // Whether set_2d_cf_flux may replace the fluxes on the coarse-fine interface faces below
-    const bool cf_flux = do_substep && cf_impose_flux && lev > 0;
+    const bool cf_flux = cf_impose_flux && lev > 0;
 
     // Whether the fluxes are exchanged after they are computed (see the exchange below). The
     // time averages must see the fluxes as they are after it, so then they are taken in a
@@ -1331,8 +1331,8 @@ REMORA::advance_2d (int lev,
         // and the NESTING_DEBUG check run). Every fast step instead re-applies the parent's
         // step-averaged transport twenty times per step rather than letting the barotropic
         // solver carry the interface.
-        const bool set_2d_now = do_substep &&
-            ((cf_set_2d_bcs == 1) || (cf_set_2d_bcs == 2 && my_iif == 0));
+        const bool set_2d_now =
+            (cf_set_2d_bcs == 1) || (cf_set_2d_bcs == 2 && my_iif == 0);
 
         // On a fine level clear of the domain boundary (cf_2d_interior), set_2d_cf_bcs runs
         // just before the replayed fill's exchange, so that one exchange carries the interface

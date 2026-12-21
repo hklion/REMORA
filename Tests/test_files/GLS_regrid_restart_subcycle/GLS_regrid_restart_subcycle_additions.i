@@ -4,7 +4,6 @@ remora.fixed_dt = 1
 remora.max_step = 3
 remora.plot_int = 3
 remora.check_int = 1
-remora.do_substep = 1
 amr.regrid_int = 1
 amr.blocking_factor = 1
 amr.n_error_buf = 0

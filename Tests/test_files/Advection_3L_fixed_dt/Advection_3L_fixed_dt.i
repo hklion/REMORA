@@ -1,30 +1,12 @@
 # ------------------  INPUTS TO MAIN PROGRAM  -------------------
 #
-# The subcycled driver at a timestep ratio of 1 must reproduce the lockstep driver.
-#
-# Run twice from CTestList: remora.do_substep=0 goes through timeStepML, and
-# remora.do_substep=1 remora.dt_ref_ratio=1 goes through the recursive timeStep with every level
-# on dt[0]. The two plotfiles must agree, which separates "the recursive driver changed
-# something" from "subcycling changes the answer" -- the second is expected, the first is a
-# bug. No gold file: neither run is the baseline.
-#
-# fixed_dt is half Advection_ML's. At dt = 100 with dt_ref_ratio = 1, level 1 runs the
-# coarse barotropic step on a twice-finer grid and goes unstable, which would test the CFL
-# limit rather than the drivers.
-#
-# This holds with set_2d_cf_bcs active only because Advection has a flat bottom: D is
-# the same either side of the interface, so the mass-flux form reduces to the interpolation it
-# replaces. On varying bathymetry the two differ and ratio 1 would no longer match lockstep --
-# correctly, since the 2D coupling is then genuinely different. See DogboneAnalytic_ML_subcycle.
-#
-# Refluxing is not degenerate here and is switched off in the comparison: it is a correction
-# the lockstep driver never applies, so leaving it on would test a feature rather than the
-# drivers. It moves the tracer by 3e-4, and only the tracer -- temp and salt are uniform, so
-# their flux mismatch across the interface is zero.
+# Three levels that all take the level-0 timestep (remora.dt_ref_ratio = 1), the base of the
+# Advection_3L_fixed_dt_warning and _no_warning tests. Level 2 appears at step 4 and is remade
+# at most steps after that.
 #
 remora.prob_name = Advection
 
-remora.max_step = 20
+remora.max_step = 12
 remora.stop_time = 300000.0
 
 amrex.fpe_trap_invalid = 1
@@ -38,17 +20,26 @@ remora.n_cell           = 80     80      16
 remora.is_periodic = 1 1 0
 
 # TIME STEP CONTROL
-remora.fixed_dt       = 50.0 # Timestep size (seconds)
-remora.ndtfast  = 10
+# Every level takes the same fast step dt/ndtfast under remora.dt_ref_ratio = 1, so the step
+# must be stable on the finest level. With these 40 fast steps the barotropic Courant number
+# sqrt(g h) dtfast sqrt(1/dx^2 + 1/dy^2) is 1.08 on level 2 (dx = 125 m), what level 0 has
+# with 10. (Measured with the since-removed lockstep driver, which steps as dt_ref_ratio = 1
+# does: with 10 it is 4.3 there, far past the 1.45 at which this case still ran 40 steps, and
+# roundoff in the uniform flow then grew until the run failed, at step 8.)
+remora.fixed_dt       = 100.0 # Timestep size (seconds)
+remora.ndtfast  = 40
+
+# TIME SUBCYCLING
+remora.dt_ref_ratio = 1
 
 # DIAGNOSTICS & VERBOSITY
-remora.sum_interval   = 20       # timesteps between computing mass
+remora.sum_interval   = 10       # timesteps between computing mass
 remora.v              = 0       # verbosity in REMORA.cpp (0: none, 1: print boxes, etc, 2: print values)
 amr.v                = 1       # verbosity in Amr.cpp
 
 # REFINEMENT / REGRIDDING
-amr.max_level       = 1       # maximum level number allowed
-amr.ref_ratio_vect = 2 2 1
+amr.max_level       = 2       # maximum level number allowed
+amr.ref_ratio_vect = 2 2 1 2 2 1
 amr.regrid_int=1
 
 # CHECKPOINT FILES
@@ -57,12 +48,11 @@ remora.check_int       = -57600      # number of timesteps between checkpoints
 
 # PLOTFILES
 remora.plot_file     = plt        # prefix of plotfile name
-remora.plot_int      = 20         # number of timesteps between plotfiles
+remora.plot_int      = -1
 # Dye is opt-in (remora.nscalar defaults to 0), and this case advects a dye blob, so ask for one.
 remora.nscalar        = 1
 remora.plot_vars_3d  = salt temp tracer x_velocity y_velocity z_velocity
 remora.plotfile_type = amrex
-remora.expand_plotvars_to_unif_rr = 1
 
 # SOLVER CHOICE
 remora.use_coriolis = false
@@ -87,7 +77,7 @@ remora.prob.u_0   =1.0e-0
 remora.prob.v_0   = -1.0e-0
 
 remora.refinement_indicators = scalar
-remora.scalar.max_level = 1
+remora.scalar.max_level = 2
 remora.scalar.field_name = tracer
 remora.scalar.value_greater = 0.5
 remora.scalar.start_time = 200

@@ -1,14 +1,11 @@
 # ------------------  INPUTS TO MAIN PROGRAM  -------------------
 #
-# Three levels under the lockstep driver (remora.do_substep = 0), run with a plotfile every
-# step and with one at the end only: writing output must not change the answer. The lockstep
-# driver averages the levels down coarse pair first, so with three levels it relies on the
-# average-down after the step to bring level 0 up to date with level 2. Level 2
-# appears at step 4 and is remade at most steps after that.
+# 0 selected the removed lockstep driver. Asking for it stops the run rather than running
+# the subcycled driver instead. The older spelling amr.do_substep is checked too.
 #
 remora.prob_name = Advection
 
-remora.max_step = 12
+remora.max_step = 4
 remora.stop_time = 300000.0
 
 amrex.fpe_trap_invalid = 1
@@ -22,16 +19,11 @@ remora.n_cell           = 80     80      16
 remora.is_periodic = 1 1 0
 
 # TIME STEP CONTROL
-# Every level takes the same fast step dt/ndtfast under the lockstep driver, so the step must
-# be stable on the finest level. With these 40 fast steps the barotropic Courant number
-# sqrt(g h) dtfast sqrt(1/dx^2 + 1/dy^2) is 1.08 on level 2 (dx = 125 m), what level 0 has
-# with 10. With 10 it is 4.3 there, far past the 1.45 at which this case still ran 40 steps:
-# roundoff in the uniform flow then grows until the run fails, at step 8.
 remora.fixed_dt       = 100.0 # Timestep size (seconds)
-remora.ndtfast  = 40
+remora.ndtfast  = 10
 
 # TIME SUBCYCLING
-remora.do_substep = 0
+amr.do_substep = 0
 
 # DIAGNOSTICS & VERBOSITY
 remora.sum_interval   = 10       # timesteps between computing mass
@@ -39,8 +31,8 @@ remora.v              = 0       # verbosity in REMORA.cpp (0: none, 1: print box
 amr.v                = 1       # verbosity in Amr.cpp
 
 # REFINEMENT / REGRIDDING
-amr.max_level       = 2       # maximum level number allowed
-amr.ref_ratio_vect = 2 2 1 2 2 1
+amr.max_level       = 1       # maximum level number allowed
+amr.ref_ratio_vect = 2 2 1
 amr.regrid_int=1
 
 # CHECKPOINT FILES
@@ -48,7 +40,7 @@ remora.check_file      = chk        # root name of checkpoint file
 remora.check_int       = -57600      # number of timesteps between checkpoints
 
 # PLOTFILES
-# The test sets remora.plot_int on the command line.
+# Nothing compares plotfiles here, so do not write any.
 remora.plot_file     = plt        # prefix of plotfile name
 remora.plot_int      = -1
 # Dye is opt-in (remora.nscalar defaults to 0), and this case advects a dye blob, so ask for one.
@@ -79,7 +71,7 @@ remora.prob.u_0   =1.0e-0
 remora.prob.v_0   = -1.0e-0
 
 remora.refinement_indicators = scalar
-remora.scalar.max_level = 2
+remora.scalar.max_level = 1
 remora.scalar.field_name = tracer
 remora.scalar.value_greater = 0.5
 remora.scalar.start_time = 200

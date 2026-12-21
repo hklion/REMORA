@@ -112,26 +112,24 @@ boundary physics. ``GLS_MY25_layout`` checks the shared
 MY25 route under tiled and untiled execution.
 
 ``GLS_Seamount_layout`` advances Canuto A at a 10 s timestep and compares plotfiles
-and every checkpoint field between tiled and untiled runs. The two
-``GLS_adaptive_restart_*`` cases move the refined patch after the first step, assert
-that its layout changed and all seven turbulence fields remain finite, and compare
-all valid checkpoint values against a restart. Both lockstep and subcycling are
-covered. These short model runs retain the default turbulence minima and length cap.
+and every checkpoint field between tiled and untiled runs. ``GLS_adaptive_restart_subcycle`` moves the refined patch after the first step, asserts
+that its layout changed and all seven turbulence fields remain finite, and compares
+all valid checkpoint values against a restart. These short model runs retain the default turbulence minima and length cap.
 
 Run ``ctest -R GLS_regrid_ --output-on-failure`` for these channel-based checks:
 
-- ``GLS_regrid_lockstep`` and ``GLS_regrid_subcycle`` assert exact preservation of
+- ``GLS_regrid_subcycle`` asserts exact preservation of
   retained turbulence fields, coarse latest-slot mapping into both new history slots,
   and transfer of predictor values including endpoints.
   A new patch spanning the periodic direction must have ghosts equal to their images.
   The per-step ghost fill, given distinct constants in the two coarse history slots, must
-  put the value at the fine time (interpolated in time when subcycling, the latest in
-  lockstep) into the coarse-fine ghost cells of both fine history slots.
+  put the value interpolated to the fine time into the coarse-fine ghost cells of both
+  fine history slots.
 - ``GLS_regrid_floors`` remaps across a sharp horizontal turbulence gradient at a
   refinement ratio of five. On both a remade and a newly created level, valid
   and ghost cells in both history slots must meet the TKE and GLS floors before
   the next timestep.
-- ``GLS_regrid_restart_lockstep`` and ``GLS_regrid_restart_subcycle`` restart from a
+- ``GLS_regrid_restart_subcycle`` restarts from a
   checkpoint before a timed refinement-box expansion. Both runs regrid and must produce
   identical final plotfiles and valid checkpoint values, including every GLS component.
 

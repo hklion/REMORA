@@ -21,5 +21,4 @@ remora.box.max_level = 1
 remora.box.in_box_lo = 10000. 20000. -150.
 remora.box.in_box_hi = 30000. 60000. 0.
 
-remora.do_substep = 1
 remora.cf_flux_trend = 1

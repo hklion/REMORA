@@ -219,8 +219,8 @@ REMORA::gls_prestep (int lev, MultiFab* mf_gls, MultiFab* mf_tke,
  * Fill the ghost cells of tke and gls on a fine level from the level above. The two time
  * levels of the parent sit in the slots its own step count names, which need not be the
  * slots the fine level's step count names, so the parent's previous and latest slots are
- * passed explicitly. A subcycled level interpolates between them to its own time; in
- * lockstep the parent's latest state is already at that time. Both fine time levels get these
+ * passed explicitly. A subcycled level interpolates between them to its own time. Both fine
+ * time levels get these
  * values, though only the latest one's ghost cells are read (by the horizontal advection in
  * gls_prestep). Slot 2, the predictor, comes from the parent's slot 2.
  *
