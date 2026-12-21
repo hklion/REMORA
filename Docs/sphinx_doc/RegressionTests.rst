@@ -531,6 +531,12 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 |                                 |          |                                                         |
 |                                 |          | leaves the vertical velocity zero, in lockstep          |
 +---------------------------------+----------+---------------------------------------------------------+
+| DoublyPeriodic_ML_regrid\_      | 20 40 16 | in a uniform current, a lockstep level made at a        |
+| parity                          |          |                                                         |
+|                                 |          | level-0 step of the other parity keeps the vertical     |
+|                                 |          |                                                         |
+|                                 |          | velocity below 3e-6                                     |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_ML_regrid\_        | 20 60 10 | a restart whose first regrid enlarges a subcycled level |
 | grow_restart                    |          |                                                         |
 |                                 |          | continues the run bitwise                               |

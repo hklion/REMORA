@@ -336,6 +336,10 @@ The options are described in the table below. Standard CMake options like ``CMAK
    |                                  |                                  |                  |             |
    |                                  | utility fcompare                 |                  |             |
    +----------------------------------+----------------------------------+------------------+-------------+
+   | ``REMORA_ENABLE_ASSERTIONS``     | Whether to check AMREX_ASSERT    | ON / OFF         | OFF         |
+   |                                  |                                  |                  |             |
+   |                                  | outside Debug builds             |                  |             |
+   +----------------------------------+----------------------------------+------------------+-------------+
    | ``REMORA_ENABLE_DOCUMENTATION``  | Whether to build                 | ON / OFF         | OFF         |
    |                                  |                                  |                  |             |
    |                                  | documentation                    |                  |             |
