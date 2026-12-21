@@ -320,6 +320,41 @@ REMORA::coarse_for_interp (int crse_lev, MultiFab& crse, MultiFab& scratch, bool
 }
 
 /**
+ * In lockstep a fine level fills its barotropic component knew from its parent at every fast
+ * step, while the parent is partway through the same step. Each level takes the newest fast
+ * step from component 0 or 1 by the parity of its own step count, so the two agree only if
+ * their step counts have the same parity. That holds for levels made at the start, but not for
+ * one made during the run at a parent step of the other parity. Component 2, the predictor,
+ * is the same on both.
+ *
+ * @param[in] lev  fine level
+ * @return whether components 0 and 1 of level lev and of its parent are swapped
+ */
+bool
+REMORA::lockstep_bar_slots_swapped (int lev) const
+{
+    return !do_substep && (istep[lev] - istep[lev-1]) % 2 != 0;
+}
+
+/**
+ * @param[in   ] lev      fine level
+ * @param[inout] crse     the parent's ubar, vbar or zeta, with three components
+ * @param[inout] scratch  storage for the reordered copy, used only when one is needed
+ * @return crse itself, or a copy with components 0 and 1 swapped (lockstep_bar_slots_swapped)
+ */
+MultiFab&
+REMORA::coarse_bar_slots (int lev, MultiFab& crse, MultiFab& scratch) const
+{
+    if (!lockstep_bar_slots_swapped(lev)) { return crse; }
+    const IntVect ng = crse.nGrowVect();
+    scratch.define(crse.boxArray(), crse.DistributionMap(), crse.nComp(), ng);
+    MultiFab::Copy(scratch, crse, 1, 0, 1, ng);
+    MultiFab::Copy(scratch, crse, 0, 1, 1, ng);
+    MultiFab::Copy(scratch, crse, 2, 2, 1, ng);
+    return scratch;
+}
+
+/**
  * @param[in   ] crse_lev  level of crse
  * @param[inout] crse      coarse data; its ghost cells are exchanged in place
  * @param[in   ] reuse     whether an exchange already made while crse_lev is frozen counts

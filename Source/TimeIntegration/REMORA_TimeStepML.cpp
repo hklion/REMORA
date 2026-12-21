@@ -125,11 +125,15 @@ REMORA::timeStepML (Real time, int /*iteration*/)
             {
                 if (cf_width >= 0) {
                     // We must fill the ghost cells of these so that the parallel copy works correctly
+                    // ordered as the finer level orders its components (coarse_bar_slots)
+                    MultiFab ubar_scratch, vbar_scratch;
                     vec_ubar[lev]->FillBoundary(geom[lev].periodicity());
-                    FPr_ubar[lev].RegisterCoarseData({vec_ubar[lev].get(), vec_ubar[lev].get()}, {time, time + dt[lev]});
+                    const MultiFab& ubar_reg = coarse_bar_slots(lev+1, *vec_ubar[lev], ubar_scratch);
+                    FPr_ubar[lev].RegisterCoarseData({&ubar_reg, &ubar_reg}, {time, time + dt[lev]});
 
                     vec_vbar[lev]->FillBoundary(geom[lev].periodicity());
-                    FPr_vbar[lev].RegisterCoarseData({vec_vbar[lev].get(), vec_vbar[lev].get()}, {time, time + dt[lev]});
+                    const MultiFab& vbar_reg = coarse_bar_slots(lev+1, *vec_vbar[lev], vbar_scratch);
+                    FPr_vbar[lev].RegisterCoarseData({&vbar_reg, &vbar_reg}, {time, time + dt[lev]});
                 }
             }
         } // lev
