@@ -1368,7 +1368,7 @@ public:
      *  stale: the finest level of a subcycled run, on every substep but the last, unless a
      *  checkpoint ends the coarse step */
     [[nodiscard]] bool wvel_skip_substep (int lev, int iteration, int ncycle) const {
-        return do_substep && lev > 0 && lev == finest_level && iteration < ncycle
+        return lev > 0 && lev == finest_level && iteration < ncycle
                && !wvel_every_substep;
     }
 
@@ -1769,14 +1769,6 @@ public:
     amrex::MultiFab& coarse_for_interp (int crse_lev, amrex::MultiFab& crse,
                                         amrex::MultiFab& scratch, bool reuse = false);
 
-    /** \brief whether, in lockstep, components 0 and 1 of the barotropic fields of level lev
-     *         and its parent hold each other's fast steps */
-    bool lockstep_bar_slots_swapped (int lev) const;
-
-    /** \brief the parent's ubar, vbar or zeta, ordered as level lev orders its components */
-    amrex::MultiFab& coarse_bar_slots (int lev, amrex::MultiFab& crse,
-                                       amrex::MultiFab& scratch) const;
-
     /** \brief Exchange the ghost cells of coarse data a fill reads, once per freeze of the
      *         level when reuse is set */
     void exchange_coarse (int crse_lev, amrex::MultiFab& crse, bool reuse);
@@ -2071,9 +2063,6 @@ private:
 
     /** \brief advance a level by dt,  includes a recursive call for finer levels */
     void timeStep (int lev, amrex::Real time, int iteration);
-
-    /** \brief advance all levels by dt, loops over finer levels */
-    void timeStepML (amrex::Real time, int iteration);
 
     /** \brief a wrapper for estTimeStep() */
     void ComputeDt ();
@@ -2375,9 +2364,6 @@ private:
     /** \brief Number of fast steps to take */
     int nfast;
 
-    /** \brief Whether to substep fine levels in time */
-    int do_substep = 1;
-
     /** \brief true from the end of a coarse step whose driver averaged every level down
      *         until anything else touches the state; post_timestep then need not repeat it */
     bool levels_averaged_down = false;
@@ -2418,8 +2404,7 @@ private:
     int cf_impose_flux = 0;
 
     /** \brief correct the coarse tracer with the finer level's accumulated advective flux
-     *         at their interface. Only has an effect under remora.do_substep with two-way
-     *         coupling. */
+     *         at their interface. Only has an effect with two-way coupling. */
     int do_reflux = 1;
 
     /** \brief exclude the coarse-fine perimeter's normal-velocity faces from the fine-to-coarse

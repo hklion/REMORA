@@ -33,9 +33,6 @@ remora.check_cf_metrics = 1
 # (0, 1.4e-16, 2.5e-16). 1e-14 keeps the assertion within a factor of 40 of the answer.
 remora.check_cf_tol     = 1e-14
 
-# TIME SUBCYCLING
-remora.do_substep = 1
-
 # DIAGNOSTICS & VERBOSITY
 remora.sum_interval   = 10       # timesteps between computing mass
 remora.v              = 0       # verbosity in REMORA.cpp (0: none, 1: print boxes, etc, 2: print values)

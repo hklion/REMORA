@@ -35,7 +35,6 @@ remora.fixed_dt            = 2.0 # Timestep size (seconds)
 remora.ndtfast = 20
 
 # REFINEMENT / REGRIDDING
-remora.do_substep = 1
 
 amr.max_level       = 1       # maximum level number allowed
 amr.ref_ratio_vect = 3 3  1

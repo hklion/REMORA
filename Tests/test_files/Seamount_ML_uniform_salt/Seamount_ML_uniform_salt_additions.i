@@ -10,7 +10,6 @@ remora.plot_int      = 10
 amr.max_level        = 1
 amr.ref_ratio_vect   = 3 3 1
 amr.regrid_int       = -1
-remora.do_substep    = 1
 remora.coupling_type = "TwoWay"
 remora.refinement_indicators = nest
 remora.nest.max_level = 1

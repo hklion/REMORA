@@ -20,4 +20,4 @@ remora.wider.in_box_hi = 50000. 120000.   0.
 
 amr.regrid_int = 2
 amr.max_grid_size = 64
-remora.do_substep = 0
+remora.dt_ref_ratio = 1

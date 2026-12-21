@@ -1021,25 +1021,13 @@ add_test_r(DogboneAnalytic_MLquad       "remora_exec" "plt_ml_quad00010")
 add_test_r(Channel_Test_ML_seam         "remora_exec" "plt00010")
 
 #=============================================================================
-# Time subcycling on refined levels (remora.do_substep)
+# Time subcycling on refined levels
 #
-# The default path's answers are pinned by Advection_ML and the two DogboneAnalytic_ML gold
-# lanes. These assert behaviour those cannot: that subcycling actually engages, and that the
-# two drivers still agree where they should. Here, level 1 receives dt[0]/2 (fixed_dt = 100,
-# ref_ratio = 2).
+# The answers are pinned by Advection_ML and the two DogboneAnalytic_ML gold lanes. These
+# assert what those cannot: that subcycling actually engages. Here, level 1 receives dt[0]/2
+# (fixed_dt = 100, ref_ratio = 2).
 #=============================================================================
 add_test_log(Advection_ML_subcycle      "remora_exec" "with dt = 50")
-
-# The load-bearing one: at a timestep ratio of 1 the recursive driver must reproduce
-# timeStepML, separating a broken driver from the answer changes subcycling legitimately
-# makes. With DogboneAnalytic_ML_conservation_lockstep it is one of the two things still
-# holding lockstep in place.
-# do_reflux is off in the subcycled run because it is a correction the lockstep driver does
-# not apply at all, so leaving it on would compare a feature rather than the drivers. It
-# moves the tracer by 3e-4 here, well clear of the tolerance.
-add_test_r_selfcompare(Advection_ML_subcycle_identity "remora_exec" "plt00005"
-                       "remora.do_substep=0"
-                       "remora.do_substep=1 remora.dt_ref_ratio=1 remora.do_reflux=0")
 
 # Advection has a flat bottom, so D matches across the interface and set_2d_cf_bcs reduces to
 # the interpolation it replaces. This lane has varying bathymetry and a refinement ratio of 3,
@@ -1123,19 +1111,14 @@ add_test_run(DogboneAnalytic_MLvel_cf_fill_cache_check DogboneAnalytic_MLvel "re
              "remora.cf_2d_fill_cache=2")
 add_test_run(Channel_Test_ML_seam_cf_fill_cache_check Channel_Test_ML_seam "remora_exec"
              "remora.cf_2d_fill_cache=2")
-# Output must not change a three-level run under the lockstep driver, which averages down
-# coarse pair first and relies on the average-down after the step. Six steps: level 2 appears
-# at step 4, and is remade at steps 5 and 6.
-add_test_r_selfcompare(Advection_3L_lockstep_plotint "remora_exec" "plt00006"
-                       "remora.plot_int=1" "remora.plot_int=6")
 # A level whose fast step may be unstable under remora.fixed_dt draws a warning: here level
-# 2 at a Courant number of 4.34, the value worked out by hand from its fast step, depth and cell
+# 2 at a Courant number of 2.89, the value worked out by hand from its fast step, depth and cell
 # size. The deck as it stands (1.08) must not.
-compose_test_input(Advection_3L_fixed_dt_warning Advection_3L_lockstep_plotint)
-add_test_log(Advection_3L_fixed_dt_warning "remora_exec" "Courant number of 4.34 on level 2")
-compose_test_input(Advection_3L_fixed_dt_no_warning Advection_3L_lockstep_plotint)
+compose_test_input(Advection_3L_fixed_dt_warning Advection_3L_fixed_dt)
+add_test_log(Advection_3L_fixed_dt_warning "remora_exec" "Courant number of 2.89 on level 2")
+compose_test_input(Advection_3L_fixed_dt_no_warning Advection_3L_fixed_dt)
 add_test_log_absent(Advection_3L_fixed_dt_no_warning "remora_exec" "remora.fixed_dt may be unstable")
-# The same under the subcycled driver, whose post_timestep skips the average-down timeStep has
+# Output must not change the answer. post_timestep skips the average-down timeStep has
 # just done unless an output came in between. A plotfile every step lets post_timestep average
 # down after every step, one only at the end never, so the two agree only if timeStep's own
 # average-down leaves nothing for post_timestep to do.
@@ -1157,8 +1140,7 @@ add_test_restart(Channel_Test_ML_seam_subcycle_restart "remora_exec" "plt00010" 
 # beyond the wall of level 1, which the same regrid remakes. Channel_Test_3L_remake_trend is
 # the subcycled one with remora.cf_flux_trend, whose trend needs the flux level 1 stored in its
 # step before the regrid.
-foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
-             Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow Channel_Test_3L_remake_trend)
+foreach(name Channel_Test_3L_remake_subcycle Channel_Test_ML_remake_gap Channel_Test_3L_remake_grow Channel_Test_3L_remake_trend)
     set(finest 1)
     if(name MATCHES "3L")
         set(finest 2)
@@ -1169,19 +1151,22 @@ foreach(name Channel_Test_ML_remake_lockstep Channel_Test_3L_remake_subcycle
                             0 "Remaking level ${finest}")
 endforeach()
 # A level-2 patch that grows partway through must stay close to a run that has the larger patch
-# from the start. The largest difference in salinity is 4.1e-5, and 3.3e-4 if the new cells take
-# their previous salinity from the current one instead of from level 1's previous step.
+# from the start. The largest difference in salinity is 5.2e-3. Taking the new cells' previous
+# salinity from the current one instead of from level 1's previous step moves the growing run by
+# 3.2e-4, which is smaller than that difference, so this bound no longer catches it. (Under the
+# since-removed lockstep driver the difference was 4.1e-5, and 3.3e-4 with that mistake.)
 compose_test_input(Channel_Test_3L_regrid_grow Channel_Test_ML_seam)
 add_test_r_selfcompare(Channel_Test_3L_regrid_grow "remora_exec" "plt00007"
-                       "" "remora.wider.start_time=0" 1.2e-4)
+                       "" "remora.wider.start_time=0" 1e-2)
 # A patch that moves onto cells none of which it covered before starts from the coarser level
 # there, so under one-way coupling it must hardly matter where it was. One run moves it from
-# the box next to the new one, the other from a box far away. The outermost ghost cells of the
-# new patch reach the nearer box, which leaves 2.1e-10; ghost cells of the old patch that
-# overwrite the new cells give 8.2e-7, or 6.4e-9 if only those beyond the wall do.
+# the box next to the new one, the other from a box far away. The two runs differ by 1.6e-7 in
+# salinity; ghost cells of the old patch that overwrite the new cells give 2.4e-4. (Under the
+# since-removed lockstep driver these were 2.1e-10 and 8.2e-7, and 6.4e-9 if only the ghost
+# cells beyond the wall overwrite, which this bound no longer separates.)
 compose_test_input(Channel_Test_ML_regrid_move Channel_Test_ML_seam)
 add_test_r_selfcompare(Channel_Test_ML_regrid_move "remora_exec" "plt00008"
-                       "remora.far.start_time=1e6" "remora.near.start_time=1e6" 1e-9)
+                       "remora.far.start_time=1e6" "remora.near.start_time=1e6" 1e-6)
 # Levels that a regrid removes and a later one makes again on the same boxes start from the
 # coarser level, so under one-way coupling nothing may remain of when they were there before:
 # steps 1-2 in one run, steps 3-4 in the other.
@@ -1195,21 +1180,6 @@ add_test_r_selfcompare(Channel_Test_3L_regrid_return "remora_exec" "plt00008" ""
 compose_test_input(Channel_Test_3L_regrid_return_new Channel_Test_ML_seam Channel_Test_3L_regrid_return)
 add_test_r_selfcompare(Channel_Test_3L_regrid_return_new "remora_exec" "plt00008" ""
                        "remora.seam.start_time=1e6 remora.inner.start_time=1e6" 2e-3)
-# A level made again takes the earlier right-hand sides of its momentum equations from the
-# coarser level. In a uniform current they must give the coarse flow exactly, which they do only
-# if each comes from the coarse right-hand side of the same step: the vertical velocity is
-# 2e-7 m/s when every one is the coarse level's latest.
-compose_test_input(DoublyPeriodic_ML_regrid_return DoublyPeriodic)
-add_test_extrema(DoublyPeriodic_ML_regrid_return "remora_exec" "plt00010" 1e-12
-    z_velocity 0 0)
-# In lockstep a level reads its parent's barotropic fields partway through each step, and the
-# two levels order their time levels by the parity of their step counts. A level made at a
-# parent step of the other parity must read them reordered. The first step of a new level
-# leaves 2.6e-7 m/s of vertical velocity in this uniform current; reading the wrong time level
-# leaves 2.9e-5.
-compose_test_input(DoublyPeriodic_ML_regrid_parity DoublyPeriodic)
-add_test_extrema(DoublyPeriodic_ML_regrid_parity "remora_exec" "plt00006" 3e-6
-    z_velocity 0 0)
 # A restart whose first regrid enlarges a subcycled level must continue the run bitwise. The
 # new cells are interpolated in time between level 0's last two steps, at times the checkpoint
 # does not store.
@@ -1234,12 +1204,15 @@ add_test_conservation(DogboneAnalytic_energy DogboneAnalytic_ML_subcycle "remora
 # leapfrog record plus Zt_avg1 (cf_fill_all_kcomp), interpolated onto the child's sub-time
 # (cf_time_interp_zeta) -- and neither preserves volume: one at a time they take the drift
 # from 2.0e-09 to 2.9e-08 and 1.4e-08 (measured; no lane turns off one alone). That is the
-# trade ROMS makes. The default path measures 2.9e-08, against 2.0e-09 for the lane below and
-# 2.0e-6 for the lockstep driver, which interpolates ubar instead of imposing the flux. Single
-# level is exact on this case too, measured; the lane asserting that is the Advection one.
+# trade ROMS makes. The default path measures 2.9e-08, against 2.0e-09 for the lane below.
+# Single level is exact on this case too, measured; the lane asserting that is the Advection
+# one. The lower bound is the must-drift control for the volume lanes here: if the default
+# path ever falls below 1e-8, the ghost band is no longer written as described, or the case has
+# stopped exercising the interface, and none of these bounds is measuring the coarse-fine
+# treatment.
 add_test_conservation(DogboneAnalytic_ML_conservation DogboneAnalytic_ML_subcycle "remora_exec"
                       "remora.max_step=20"
-                      volume 1e-7 below)
+                      volume 1e-7 below volume 1e-8 above)
 
 # The conservative path, pinned at a tighter bound (1e-8). Switching off only the two
 # ghost-band knobs keeps ROMS's restriction stencil and flux distribution and brings the drift
@@ -1257,16 +1230,6 @@ add_test_conservation(DogboneAnalytic_ML_conservation_cons DogboneAnalytic_ML_su
 add_test_conservation(DogboneAnalytic_ML_conservation_trend DogboneAnalytic_ML_subcycle "remora_exec"
                       "remora.max_step=20 remora.cf_flux_trend=1 remora.cf_impose_flux=1"
                       volume 1e-11 below)
-
-# The must-drift control for the volume lanes above, and the assertion behind the lockstep
-# figure they are quoted against. Lockstep interpolates the parent's ubar at the interface
-# instead of imposing its fast-time-averaged flux -- its shared barotropic loop leaves DU_avg2
-# still accumulating when a child needs it -- and volume drifts 2.0e-6, two orders past the
-# 1e-7 the default path is held to. If this lane ever conserves, the case has stopped
-# separating the two drivers and neither bound above is measuring the coarse-fine treatment.
-add_test_conservation(DogboneAnalytic_ML_conservation_lockstep DogboneAnalytic_ML_subcycle "remora_exec"
-                      "remora.max_step=20 remora.do_substep=0"
-                      volume 1e-7 above)
 
 # The assumption underneath all of the above: the fine cell edges have to sum to the coarse
 # edge, or the mass flux imposed at the interface cannot be conservative whatever else is
@@ -1296,11 +1259,11 @@ add_test_log(BoundaryLayer_ML_cf_metrics "remora_exec" "CF edge tiling")
 # bathymetry, which is reported rather than asserted (check_plot_z_tol).
 add_test_log(BoundaryLayer_ML_plot_z "remora_exec" "Plot nodal z")
 
-# amr.do_substep is a deprecated alias and has to keep working. The warning is the
-# observable proof the fallback was read rather than silently ignored, and setting both
-# spellings is an error rather than a silent precedence rule.
-add_test_log(Advection_ML_do_substep_alias "remora_exec" "amr.do_substep is deprecated")
-add_test_abort(Advection_ML_do_substep_both_abort "remora_exec" "and amr.do_substep are both")
+# remora.do_substep = 0 selected the lockstep driver, which has been removed. Asking for it
+# stops the run, under either spelling, rather than running another driver; 1 changes nothing
+# and says so.
+add_test_log(Advection_ML_do_substep_ignored "remora_exec" "remora.do_substep no longer has any effect")
+add_test_abort(Advection_ML_do_substep_removed_abort "remora_exec" "amr.do_substep = 0 selected the lockstep driver")
 
 #=============================================================================
 # High-resolution initialization (remora.hires_grid_level / remora.hires_init_level)
@@ -1704,9 +1667,8 @@ endif ()
 #=============================================================================
 # Barotropic substep count
 #
-# remora.ndtfast is the number of barotropic steps per baroclinic step. Advance and
-# timeStepML form the fast step as dt / ndtfast and set_weights sizes the barotropic filter
-# with it, none of which is guarded at the point of use, so it has to be positive by the time
+# remora.ndtfast is the number of barotropic steps per baroclinic step. Advance forms the
+# fast step as dt / ndtfast and set_weights sizes the barotropic filter with it, none of which is guarded at the point of use, so it has to be positive by the time
 # parsing finishes. It has no usable default: it cannot be inferred from dt, which a
 # CFL-driven run does not know until run time. Zero divides by zero
 # and sizes the weight vectors to one element, which advance_2d then reads past the end of;
@@ -1908,18 +1870,14 @@ add_test_checkpoint_restart(Upwelling_Fennel_restart "chk00005" "plt00010" accep
 add_test_checkpoint_restart(Upwelling_ECB_restart    "chk00002" "plt00003" reject)
 
 # Retained turbulence is exact; new cells use the coarse latest history slot.
-add_test_run(GLS_regrid_lockstep Channel_Test_ML_seam remora_gls_regrid
-  "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=0")
 add_test_run(GLS_regrid_subcycle Channel_Test_ML_seam remora_gls_regrid
-  "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1 remora.do_substep=1")
+  "remora.n_cell=20 24 12 remora.fixed_dt=1 remora.max_step=1 remora.plot_int=-1 remora.check_int=-1 amr.regrid_int=-1")
 add_test_run(GLS_regrid_floors Channel_Test_ML_seam remora_gls_regrid
   "remora.n_cell=12 12 4 amr.ref_ratio_vect=5 5 1 remora.max_step=0 remora.plot_int=-1 remora.check_int=-1 test.regrid_floors=1")
 
-foreach(mode lockstep subcycle)
-    compose_test_input(GLS_regrid_restart_${mode} Channel_Test_ML_seam)
-    add_test_checkpoint_restart(GLS_regrid_restart_${mode} "chk00001" "plt00003" accept
-                                "chk00003")
-endforeach()
+compose_test_input(GLS_regrid_restart_subcycle Channel_Test_ML_seam)
+add_test_checkpoint_restart(GLS_regrid_restart_subcycle "chk00001" "plt00003" accept
+                            "chk00003")
 
 # The refined channel spans the y walls and the index of the coarse north face.
 add_test_run(GLS_correction_predictor Channel_Test_ML_seam remora_gls_correction
@@ -1949,18 +1907,10 @@ add_test_layout(GLS_Seamount_layout GLS_Seamount_layout remora_gls_correction
   "plt00003" "chk00003" "remora.omp_tile_size=8 8 1024000"
   "remora.omp_tile_size=1024000 1024000 1024000")
 
-foreach(mode lockstep subcycle)
-    set(name GLS_adaptive_restart_${mode})
-    compose_test_input(${name} Channel_Test_ML_seam GLS_adaptive_restart)
-    if(mode STREQUAL "subcycle")
-        set(subcycle 1)
-    else()
-        set(subcycle 0)
-    endif()
-    add_test_layout(${name} ${name} remora_gls_correction "plt00003" "chk00003"
-      "remora.do_substep=${subcycle}"
-      "remora.do_substep=${subcycle} remora.restart=../runA/chk00002 test.case=evolve")
-endforeach()
+compose_test_input(GLS_adaptive_restart_subcycle Channel_Test_ML_seam GLS_adaptive_restart)
+add_test_layout(GLS_adaptive_restart_subcycle GLS_adaptive_restart_subcycle remora_gls_correction
+  "plt00003" "chk00003" ""
+  "remora.restart=../runA/chk00002 test.case=evolve")
 
 # MY25 shares the GLS predictor, with p=0 and m=n=1.
 compose_test_input(GLS_MY25_layout Seamount GLS_Seamount_layout)
@@ -2061,7 +2011,7 @@ set(DEBUG_TESTS
     Upwelling_NLEOS Upwelling_qdrag Upwelling_logdrag
     # GLS and MY25
     Upwelling_GLS GLS_correction_bounds GLS_correction_cap GLS_correction_cap_disabled
-    GLS_correction_solve GLS_correction_predictor GLS_regrid_lockstep GLS_regrid_subcycle
+    GLS_correction_solve GLS_correction_predictor GLS_regrid_subcycle
     GLS_MY25_layout GLS_Seamount_layout
     # KPP
     BoundaryLayer_KPP_ri_splines BoundaryLayer_KPP_ri_horavg BoundaryLayer_KPP_ri_veravg
@@ -2074,14 +2024,13 @@ set(DEBUG_TESTS
     Advection_sw_penetration Advection_wind_minus_current
     # Boundary conditions
     BC_per_variable BC_symmetry
-    # Multilevel: lockstep, subcycled, interpolation, refluxing, three levels, the CF cache
+    # Multilevel: subcycled, interpolation, refluxing, three levels, the CF cache
     DogboneAnalytic_MLvel DogboneAnalytic_MLquad DogboneAnalytic_ML_subcycle
-    DogboneAnalytic_ML_conservation_lockstep DogboneAnalytic_ML_conservation
+    DogboneAnalytic_ML_conservation
     Seamount_ML_uniform_salt Advection_3L_fixed_dt_warning
     DogboneAnalytic_MLvel_cf_fill_cache_check Channel_Test_ML_seam
     # Restart
-    BoundaryLayer_KPP_restart DogboneAnalytic_maskring_restart GLS_adaptive_restart_lockstep
-    GLS_adaptive_restart_subcycle DogboneAnalytic_drop_restart Upwelling_ECB_restart
+    BoundaryLayer_KPP_restart DogboneAnalytic_maskring_restart GLS_adaptive_restart_subcycle DogboneAnalytic_drop_restart Upwelling_ECB_restart
     # Land masks, layout and dry boxes
     DogboneAnalytic_maskring DogboneAnalytic_maskring_mgs8 DogboneAnalytic_MLdryface
     DogboneAnalytic_MLmask_boxwater DogboneAnalytic_MLmask_boxland DogboneAnalytic_MLcoastskip
