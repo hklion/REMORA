@@ -121,7 +121,8 @@ CASES = {
     "jet": dict(template="jet_perf.in", size=(512, 384, 40), frags=GLS, extra=[],
                 boxes=jet_boxes, cost=1.3, base=None, nest=(0.15625, 3), data="jet",
                 what="Gulf Stream-like: masked, refined, NetCDF forcing, boundary, climatology",
-                width=1.536e6, depth=4000.0, dtmax=300.0),
+                # The refined level needs a step well below the barotropic limit
+                width=1.536e6, depth=4000.0, dtmax=75.0),
 }
 
 
