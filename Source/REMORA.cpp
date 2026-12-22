@@ -4020,7 +4020,9 @@ REMORA::average_down_bar_transport (int crse_lev)
                 // A wet parent face has a positive area unless its free surface has fallen
                 // below the bottom: zero then, as on land, rather than divide by it.
                 const bool wet = cm(i,j,0) > Real(0.0) && a(i,j,k) > Real(0.0);
-                const Real area = wet ? a(i,j,k) : Real(1.0);
+                // An optimized CPU build may evaluate the divisions on faces that skip them too,
+                // with zeros loaded in place of their values; the floor keeps them valid there.
+                const Real area = amrex::max(a(i,j,k), std::numeric_limits<Real>::min());
                 b(i,j,k,0) = wet ? tc(i,j,k,0) / area : Real(0.0);
                 b(i,j,k,1) = wet ? tc(i,j,k,1) / area : Real(0.0);
             });
@@ -4106,7 +4108,8 @@ REMORA::check_cf_avgdown_transport (int crse_lev)
                         cnt += w;
                     }
                     ref += (half == 0) ? f(fi,fj,k,n)
-                         : ((cnt > Real(0.0)) ? sum / cnt : f(fi,fj,k,n));
+                         : ((cnt > Real(0.0)) ? sum / amrex::max(cnt, Real(1.0))
+                                              : f(fi,fj,k,n));
                 }
                 ref *= amrex::min(Real(1.0), cm(i,j,0));
                 return {amrex::Math::abs(g(i,j,k,n) - ref), amrex::Math::abs(ref)};
