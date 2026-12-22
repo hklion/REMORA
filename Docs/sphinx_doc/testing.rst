@@ -84,8 +84,8 @@ part of the code: ``ctest -L debug``. CI runs the full suite in Release (the Pne
 workflows) and only this list in Debug (the Linux GCC workflow, built without PnetCDF), where AMReX
 checks array bounds and ``AMREX_ASSERT`` and fills new arrays with NaN. The list is ``DEBUG_TESTS`` at
 the end of ``Tests/CTestList.cmake``; when new code is reached by none of its tests, add a short case
-that reaches it. The suite also passes ``fab.do_initval=1``, so Release runs fill new arrays with NaN
-as well.
+that reaches it. Every unit test is labelled ``debug`` too, in ``Tests/Unit/CMakeLists.txt``. The
+suite also passes ``fab.do_initval=1``, so Release runs fill new arrays with NaN as well.
 
 .. _gls-closure-tests:
 

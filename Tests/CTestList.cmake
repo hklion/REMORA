@@ -2003,7 +2003,8 @@ add_test_extrema(DoublyPeriodic_implicit_bdrag_long_step "remora_exec" "plt00288
 # a kernel reading outside its box or a value nobody set. So the list is chosen for which
 # code it reaches, not for physics: small, short cases, at least one per part of the code.
 # Keep it to about 10 minutes of tests in Debug, and add a short case when new code is not
-# reached by any test here.
+# reached by any test here (AGENTS.md says which). Every unit test is in it too: see
+# Tests/Unit/CMakeLists.txt.
 #=============================================================================
 set(DEBUG_TESTS
     # Stepping, advection, EOS and bottom drag
@@ -2012,7 +2013,9 @@ set(DEBUG_TESTS
     # GLS and MY25
     Upwelling_GLS GLS_correction_bounds GLS_correction_cap GLS_correction_cap_disabled
     GLS_correction_solve GLS_correction_predictor GLS_regrid_subcycle
-    GLS_MY25_layout GLS_Seamount_layout
+    GLS_MY25_layout GLS_Seamount_layout BoundaryLayer_gls_max_dt_engaged
+    # Implicit vertical advection and implicit bottom drag
+    Upwelling_GLS_vert_adv_implicit DogboneAnalytic_implicit_bdrag_engaged
     # KPP
     BoundaryLayer_KPP_ri_splines BoundaryLayer_KPP_ri_horavg BoundaryLayer_KPP_ri_veravg
     BoundaryLayer_KPP_ddmix BoundaryLayer_KPP_surface_layer BoundaryLayer_KPP_nonlocal
@@ -2029,12 +2032,13 @@ set(DEBUG_TESTS
     DogboneAnalytic_ML_conservation
     Seamount_ML_uniform_salt Advection_3L_fixed_dt_warning
     DogboneAnalytic_MLvel_cf_fill_cache_check Channel_Test_ML_seam
+    DoublyPeriodic_ML_flux_trend Channel_Test_3L_remake_trend
     # Restart
     BoundaryLayer_KPP_restart DogboneAnalytic_maskring_restart GLS_adaptive_restart_subcycle DogboneAnalytic_drop_restart Upwelling_ECB_restart
     # Land masks, layout and dry boxes
     DogboneAnalytic_maskring DogboneAnalytic_maskring_mgs8 DogboneAnalytic_MLdryface
     DogboneAnalytic_MLmask_boxwater DogboneAnalytic_MLmask_boxland DogboneAnalytic_MLcoastskip
-    DogboneAnalytic_MLmaskring_periodic DogboneAnalytic_MLmask_rr2
+    DogboneAnalytic_MLmaskring_periodic DogboneAnalytic_MLmask_rr2 DoubleGyre_layout
     # High-resolution bathymetry and initial state
     Seamount_hires_init DogboneAnalytic_hires_init_zeta Channel_Test_hires DogboneAnalytic_MLhires
 )

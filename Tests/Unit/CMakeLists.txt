@@ -192,3 +192,11 @@ if (REMORA_ENABLE_CUDA)
 endif ()
 add_test(NAME GLS_math COMMAND remora_gls_math_tests)
 set_tests_properties(GLS_math PROPERTIES TIMEOUT 60 LABELS "unit;regression")
+
+# The Debug CI job (ctest -L debug) runs every unit test: each takes well under a second, and
+# Debug adds the array bounds checks and AMREX_ASSERT. (Tests/CTestList.cmake labels the
+# regression tests in the debug list; a test can only be labelled in the directory that adds it.)
+get_property(remora_unit_tests DIRECTORY PROPERTY TESTS)
+foreach (test ${remora_unit_tests})
+  set_property(TEST ${test} APPEND PROPERTY LABELS debug)
+endforeach ()
