@@ -1,0 +1,12 @@
+# Fennel biology added to an Upwelling timing case: the analytic initial condition and the
+# carbon and oxygen tracers, with the constant surface forcing the light field needs.
+remora.biology_model    = fennel
+remora.nscalar          = 1
+remora.biology_ic_type  = analytic
+remora.fennel.carbon    = true
+remora.fennel.oxygen    = true
+remora.time_ref         = 20200301.0
+remora.bulk_fluxes            = true
+remora.surface_radiation_flux = 300.0
+remora.uwind = 5.0
+remora.vwind = 0.0

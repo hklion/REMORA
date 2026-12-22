@@ -23,6 +23,16 @@
 #                  two-way coupled (inputs/upwelling_ml.in); level 1 has as many cells
 #                  as the coarse level and takes 2 substeps; with "512 1024 40" every
 #                  level has 2 boxes per rank on 64 CPU ranks and 2 per GPU
+#   -C "case ..."  run these named cases instead of the default ones; "python3
+#                  Tests/perf/cases.py list" describes them. Each run is timed from step 11
+#                  to the last step (60 steps unless -t is given), in every -c or -G
+#                  configuration
+#   -R n           with -C: repeats of every run, alternating the revisions           [3]
+#   -G "1 4"       with -C: GPU counts to run on                                      [4]
+#   -y             with -C: one more GPU run with synchronized timers, for the routine shares
+#   -P file        patch applied to the AMReX of every revision before building; with -C the
+#                  runs then also set tiny_profiler.per_rank_file, which the patch must add
+#   -p             build with particles
 #   -z "NXxNYxNZ ..." also run Upwelling at each of these grid sizes (a size scan), one case
 #                  per size named upw<NX>x<NY>x<NZ>, with the boxes and time step of the
 #                  upwelling case; the summary adds a CPU-versus-GPU table by size, e.g.
@@ -58,13 +68,16 @@ set -euo pipefail
 ACCOUNT=""; ARCH=both; REVS=""; BASE=""; NEW=""; WORK=""; GULF=""; SIZE="512 1024 40"
 NSTEP=10; QOS=debug; JOBS=16; SUBMIT=1; CPU_CFGS="128x1 64x2 32x4"; TILES=""; FPCONTRACT=off
 XINPUTS=""; NSYS=0; BUILD=""; NEST=""; SCAN=""; DRYRUN=0; FORCE=0
-while getopts "A:a:r:b:n:w:g:s:m:z:t:q:j:SDfc:T:F:x:NB:" opt; do
+CASES=""; REPEATS=3; GPU_CFGS="4"; PATCH=""; PARTICLES=FALSE; SYNC=0; NSTEP_SET=0
+while getopts "A:a:r:b:n:w:g:s:m:z:t:q:j:SDfc:T:F:x:NB:C:R:G:P:py" opt; do
     case $opt in
         A) ACCOUNT=$OPTARG;; a) ARCH=$OPTARG;; r) REVS=$OPTARG;; b) BASE=$OPTARG;; n) NEW=$OPTARG;;
-        w) WORK=$OPTARG;; g) GULF=$OPTARG;; s) SIZE=$OPTARG;; m) NEST=$OPTARG;; t) NSTEP=$OPTARG;;
+        w) WORK=$OPTARG;; g) GULF=$OPTARG;; s) SIZE=$OPTARG;; m) NEST=$OPTARG;; t) NSTEP=$OPTARG; NSTEP_SET=1;;
         q) QOS=$OPTARG;; j) JOBS=$OPTARG;; S) SUBMIT=0;; c) CPU_CFGS=$OPTARG;; T) TILES=$OPTARG;;
         F) FPCONTRACT=$OPTARG;; x) XINPUTS=$OPTARG;; N) NSYS=1;; B) BUILD=$OPTARG;;
         z) SCAN=$OPTARG;; D) DRYRUN=1; SUBMIT=0;; f) FORCE=1;;
+        C) CASES=$OPTARG;; R) REPEATS=$OPTARG;; G) GPU_CFGS=$OPTARG;; P) PATCH=$OPTARG;;
+        p) PARTICLES=TRUE;; y) SYNC=1;;
         *) echo "unknown option"; exit 1;;
     esac
 done
@@ -85,6 +98,10 @@ tile_string () {   # tile_string <spec>  -> the remora.omp_tile_size value, spac
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(git -C "$HERE" rev-parse --show-toplevel)
+if [ -n "$PATCH" ]; then
+    [ -f "$PATCH" ] || { echo "-P: no such file: $PATCH"; exit 1; }
+    PATCH=$(cd "$(dirname "$PATCH")" && pwd)/$(basename "$PATCH")
+fi
 resolve_ref () {   # resolve_ref <ref> -> commit SHA
     # A commit SHA or a tag is taken as given. A branch name is fetched fresh from upstream,
     # then origin, so a cluster checkout follows what was pushed; a local branch of the same
@@ -245,7 +262,28 @@ est_job () {   # est_job <cpu|gpu> -> "<minutes> <GB written> <GB at most on dis
     }'
 }
 CPU_TIME=00:30:00; GPU_TIME=00:30:00
-if [ -n "$SCAN_CASES" ]; then
+if [ -n "$CASES" ]; then
+    [ -z "$SCAN$NEST$GULF$TILES" ] || { echo "-C takes the place of -z, -m, -g and -T"; exit 1; }
+    [ $NSTEP_SET = 1 ] || NSTEP=60
+    for arch in cpu gpu; do
+        { [ $ARCH = both ] || [ $ARCH = $arch ]; } || continue
+        cfgs=$CPU_CFGS; extra=0
+        [ $arch = cpu ] || { cfgs=$GPU_CFGS; extra=$((SYNC + NSYS)); }
+        mins=$(python3 "$HERE/cases.py" estimate --arch $arch --cfg $cfgs --case $CASES \
+            --steps "$NSTEP" --repeats "$REPEATS" --nexe ${#LABELS[@]} --extra-runs $extra) || exit 1
+        echo "estimated $arch job: about $mins min (rough, from the cell counts)"
+        if [ $mins -gt 25 ] && [ "$QOS" = debug ]; then
+            msg="the $arch job may not finish within the debug queue's 30 minutes; use fewer cases, configurations, repeats (-R) or steps (-t), or -q regular"
+            [ $FORCE = 1 ] || { echo "error: $msg, or -f to submit anyway"; exit 1; }
+            echo "warning: $msg"
+        elif [ "$QOS" != debug ]; then
+            lim=$(( mins * 2 > 30 ? mins * 2 : 30 )); lim=$(( lim > 2880 ? 2880 : lim ))
+            printf -v lim '%02d:%02d:00' $((lim / 60)) $((lim % 60))
+            if [ $arch = cpu ]; then CPU_TIME=$lim; else GPU_TIME=$lim; fi
+        fi
+    done
+fi
+if [ -n "$SCAN_CASES" ] && [ -z "$CASES" ]; then
     for arch in cpu gpu; do
         { [ $ARCH = both ] || [ $ARCH = $arch ]; } || continue
         read -r mins gb peak kept <<< "$(est_job $arch)"
@@ -300,7 +338,10 @@ build_one () {   # build_one <label> <ref> <cpu|gpu>
         echo "$src is at $(git -C "$src" rev-parse --short HEAD); moving it to $(git -C "$REPO" rev-parse --short "$sha")"
         git -C "$src" checkout -q --detach "$sha"
     fi
-    git -C "$src" submodule update --init Submodules/AMReX
+    # --force drops the -P patch of an earlier build before this one's is applied
+    git -C "$src" submodule update --init --force Submodules/AMReX
+    [ -z "$PATCH" ] || git -C "$src/Submodules/AMReX" apply "$PATCH" \
+        || { echo "$PATCH does not apply to the AMReX of $tag"; exit 1; }
     if [ $arch = gpu ]; then
         module load cudatoolkit 2>/dev/null || true
         flags="USE_OMP=FALSE USE_CUDA=TRUE"
@@ -314,12 +355,12 @@ build_one () {   # build_one <label> <ref> <cpu|gpu>
     # AMREX_TESTING and so fills every new array with signalling NaNs (amrex.init_snan), and
     # USE_ASSERTION = TRUE; both cost time that a timing should not include.
     local cmd="make COMP=gnu DEBUG=FALSE TEST=FALSE USE_ASSERTION=FALSE USE_MPI=TRUE USE_PNETCDF=TRUE"
-    cmd="$cmd TINY_PROFILE=TRUE USE_PARTICLES=FALSE $flags"
+    cmd="$cmd TINY_PROFILE=TRUE USE_PARTICLES=$PARTICLES $flags"
     # GNU make rebuilds an object when its sources change, not when its flags or the
     # makefiles do, so a tree reused for another revision or another command line would
     # keep stale objects. Start that configuration over when either differs from the
     # record of the last build here.
-    local record="$sha $cmd" recfile=$BUILD/bin/remora_${tag}_${arch}.build
+    local record="$sha $cmd${PATCH:+ patch $(cksum < "$PATCH")}" recfile=$BUILD/bin/remora_${tag}_${arch}.build
     if [ ! -f "$recfile" ] || [ "$(cat "$recfile")" != "$record" ]; then
         (cd "$src/Exec" && $cmd clean > /dev/null 2>&1) || true
     fi
@@ -351,6 +392,89 @@ if [ $DRYRUN = 0 ]; then
         fi
     done
     build_fcompare
+fi
+
+# one rank per GPU; CUDA_VISIBLE_DEVICES inverse to the local task id for GPU-aware MPI
+# With NSYS_OUT set, rank 0 runs under Nsight Systems: one rank keeps the report small, and the
+# ranks do the same work. TinyProfiler regions appear as NVTX ranges in CUDA builds.
+cat > "$WORK/gpu_wrap.sh" <<'EOF'
+#!/bin/bash
+export CUDA_VISIBLE_DEVICES=$((3-SLURM_LOCALID))
+if [ -n "${NSYS_OUT:-}" ] && [ "$SLURM_PROCID" = 0 ]; then
+    # CUDA and NVTX only by default: MPI and OS-runtime tracing (NSYS_TRACE=cuda,nvtx,mpi,osrt)
+    # made the profiled run too slow to finish in a debug-queue job. No CPU sampling.
+    trace=${NSYS_TRACE:-cuda,nvtx}
+    mpi=""; case $trace in *mpi*) mpi="--mpi-impl=mpich";; esac
+    exec nsys profile --trace=$trace $mpi --sample=none --cpuctxsw=none \
+        --force-overwrite true -o "$NSYS_OUT" "$@"
+fi
+exec "$@"
+EOF
+chmod +x "$WORK/gpu_wrap.sh"
+
+# ---------------------------------------------------------------- named cases (-C)
+if [ -n "$CASES" ]; then
+    case " $CASES " in *" jet "*)
+        DATA=$BUILD/jet_512x384x40
+        if [ $DRYRUN = 0 ] && [ ! -f "$DATA/jet_frc.nc" ]; then
+            python3 -c "import netCDF4" 2> /dev/null || module load python
+            python3 "$HERE/make_jet_data.py" --dir "$DATA.tmp" --n-cell 512 384 40 || exit 1
+            mv "$DATA.tmp" "$DATA"
+        fi;; *) DATA=.;; esac
+    cp "$HERE/cases.py" "$WORK/" && cp -r "$HERE/inputs" "$WORK/"
+    for arch in cpu gpu; do
+        { [ $ARCH = both ] || [ $ARCH = $arch ]; } || continue
+        exes=""; for l in "${LABELS[@]}"; do exes="$exes $l=$WORK/bin/remora_${l}_$arch"; done
+        opts="--steps $NSTEP --repeats $REPEATS --fcompare $WORK/bin/fcompare --data $DATA"
+        [ -z "$PATCH" ] || opts="$opts --per-rank"
+        job=$WORK/$arch.sbatch
+        if [ $arch = cpu ]; then
+            cat > "$job" <<EOF
+#!/bin/bash
+#SBATCH -A $ACCOUNT
+#SBATCH -C cpu
+#SBATCH -q $QOS
+#SBATCH -N 1
+#SBATCH -t $CPU_TIME
+#SBATCH -J remora_cases_cpu
+#SBATCH -o $WORK/runs/cpu_%j.out
+export OMP_PLACES=cores
+export OMP_PROC_BIND=spread
+EOF
+            launch="srun -n {R} -c {C} --cpu-bind=cores"; cfgs=$CPU_CFGS; more=$XINPUTS
+        else
+            cat > "$job" <<EOF
+#!/bin/bash
+#SBATCH -A ${ACCOUNT}_g
+#SBATCH -C gpu
+#SBATCH -q $QOS
+#SBATCH -N 1
+#SBATCH --ntasks-per-node=4
+#SBATCH --gpus-per-node=4
+#SBATCH --gpu-bind=none
+#SBATCH -t $GPU_TIME
+#SBATCH -J remora_cases_gpu
+#SBATCH -o $WORK/runs/gpu_%j.out
+export MPICH_OFI_NIC_POLICY=GPU
+EOF
+            launch="srun -n {R} --cpus-per-task=32 --cpu-bind=cores $WORK/gpu_wrap.sh"
+            cfgs=$GPU_CFGS; more="amrex.use_gpu_aware_mpi=1 $XINPUTS"
+            [ $SYNC = 0 ] || opts="$opts --sync"
+            if [ $NSYS = 1 ]; then
+                opts="$opts --nsys"; echo "module load cudatoolkit 2>/dev/null || true" >> "$job"
+            fi
+        fi
+        cat >> "$job" <<EOF
+python3 $WORK/cases.py run --work $WORK/runs --arch $arch --cfg $cfgs --case $CASES \\
+    --exe$exes $opts \\
+    --launch "$launch" --extra $more
+python3 $WORK/cases.py table $WORK/runs --top 25
+EOF
+        echo "job script: $job"
+        [ $SUBMIT = 0 ] || sbatch "$job"
+    done
+    echo "when the jobs finish: python3 $HERE/cases.py table $WORK/runs --top 25"
+    exit 0
 fi
 
 # ---------------------------------------------------------------- inputs
@@ -487,24 +611,6 @@ for cfg in 8x1 8x4; do
 done
 EOF
 fi
-
-# one rank per GPU; CUDA_VISIBLE_DEVICES inverse to the local task id for GPU-aware MPI
-# With NSYS_OUT set, rank 0 runs under Nsight Systems: one rank keeps the report small, and the
-# ranks do the same work. TinyProfiler regions appear as NVTX ranges in CUDA builds.
-cat > "$WORK/gpu_wrap.sh" <<'EOF'
-#!/bin/bash
-export CUDA_VISIBLE_DEVICES=$((3-SLURM_LOCALID))
-if [ -n "${NSYS_OUT:-}" ] && [ "$SLURM_PROCID" = 0 ]; then
-    # CUDA and NVTX only by default: MPI and OS-runtime tracing (NSYS_TRACE=cuda,nvtx,mpi,osrt)
-    # made the profiled run too slow to finish in a debug-queue job. No CPU sampling.
-    trace=${NSYS_TRACE:-cuda,nvtx}
-    mpi=""; case $trace in *mpi*) mpi="--mpi-impl=mpich";; esac
-    exec nsys profile --trace=$trace $mpi --sample=none --cpuctxsw=none \
-        --force-overwrite true -o "$NSYS_OUT" "$@"
-fi
-exec "$@"
-EOF
-chmod +x "$WORK/gpu_wrap.sh"
 
 gpu_job=$WORK/gpu.sbatch
 cat > "$gpu_job" <<EOF

@@ -1,0 +1,87 @@
+# Gulf Stream-like timing case: a meandering jet along a masked coast on the files of
+# Tests/perf/make_jet_data.py, with open boundaries, climatology nudging and bulk forcing read
+# from NetCDF, GLS mixing, and a two-way coupled level 1 at ratio 3 over the jet and a piece
+# of the coast. perlmutter_phase1.sh fills the @...@ fields; run it where the files are.
+remora.prob_name = IdealMiniGrid
+remora.max_step  = @NSTEP@
+remora.prob_lo   =       0.       0. -4000.
+remora.prob_hi   = 1536000. 1152000.     0.
+remora.n_cell    = @NX@ @NY@ @NZ@
+amr.max_grid_size_x = @MGX@
+amr.max_grid_size_y = @MGY@
+amr.max_grid_size_z = 1024
+amr.blocking_factor = 8
+remora.is_periodic = 0 0 0
+
+remora.boundary_per_variable = 1
+remora.bc.temp.type   = orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg
+remora.bc.salt.type   = orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg
+remora.bc.scalar.type = outflow outflow outflow outflow
+remora.bc.u.type      = orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg
+remora.bc.v.type      = orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg orlanski_rad_nudg
+remora.bc.ubar.type   = flather flather flather flather
+remora.bc.vbar.type   = flather flather flather flather
+remora.bc.zeta.type   = chapman chapman chapman chapman
+remora.bc.tke.type    = outflow outflow outflow outflow
+
+# The barotropic step, fixed_dt / ndtfast, is 0.35 of dx over the 198 m/s fast wave at 4000 m
+remora.fixed_dt = @DT@
+remora.ndtfast  = 30
+
+remora.sum_interval = -1
+remora.v            = 0
+remora.check_int    = -1
+remora.plot_file    = plt
+remora.plot_int     = @NSTEP@
+remora.plot_vars_3d = salt temp x_velocity y_velocity z_velocity
+remora.plotfile_type = amrex
+
+remora.tracer_horizontal_advection_scheme = "upstream3"
+remora.use_coriolis  = true
+remora.coriolis_type = netcdf
+remora.theta_s = 5.0
+remora.theta_b = 0.5
+remora.tcline  = 100.
+remora.R0    = 1027.0
+remora.S0    = 35.0
+remora.T0    = 10.0
+remora.Tcoef = 1.7e-4
+remora.Scoef = 0.0
+remora.rho0  = 1025.0
+remora.rdrag = 3.0e-4
+
+remora.bulk_fluxes  = true
+remora.wind_type    = netcdf
+remora.tair_type    = netcdf
+remora.qair_type    = netcdf
+remora.pair_type    = netcdf
+remora.swrad_type   = netcdf
+remora.rain_type    = netcdf
+remora.cloud_type   = netcdf
+remora.frc_time_varname = frc_time
+remora.nc_frc_file  = "jet_frc.nc"
+
+remora.ic_bc_type     = "netcdf"
+remora.mask_type      = "netcdf"
+remora.nc_grid_file_0 = "jet_grd.nc"
+remora.nc_init_file_0 = "jet_ini.nc"
+remora.nc_bdry_file   = "jet_bry.nc"
+remora.nc_clim_his_file   = "jet_clm.nc"
+remora.nc_clim_coeff_file = "jet_nud.nc"
+remora.do_m3_clim_nudg   = true
+remora.do_m2_clim_nudg   = true
+remora.do_temp_clim_nudg = true
+remora.do_salt_clim_nudg = true
+remora.tnudg    = 1.0
+remora.m3nudg   = 1.0
+remora.obcfac   = 1.0
+remora.time_ref = 20200101
+
+amr.max_level      = 1
+amr.ref_ratio_vect = 3 3 1
+amr.regrid_int     = -1
+remora.coupling_type = "TwoWay"
+remora.refinement_indicators = nest
+remora.nest.max_level = 1
+remora.nest.in_box_lo = 288000. 384000.
+remora.nest.in_box_hi = 864000. 864000.
