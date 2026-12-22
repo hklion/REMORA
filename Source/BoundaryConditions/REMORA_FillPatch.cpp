@@ -4,6 +4,7 @@
 #include <REMORA_TimeInterpolatedData.H>
 #include <REMORA_BitwiseDiff.H>
 #include <REMORA_BoxLocalLoops.H>
+#include <REMORA_ExchangeProbe.H>
 #include <REMORA_MaskPoints.H>
 
 #include <optional>
@@ -756,6 +757,7 @@ REMORA::replay_cf_2d_fills (int lev, Real time, int knew, int know, Real dt2d,
                                             mfs[2]->nGrowVect()},
                             Vector<Periodicity>{per, per, per});
     });
+    exchange_probe(lev, *mfs[0], *mfs[1], *mfs[2], per);
     {
         // Without boundary data from files, the conditions read and write only each box's own
         // data. zeta's periodic corners, which FillPatchBCs would fill last, are an exchange, so

@@ -1,5 +1,6 @@
 #include <REMORA.H>
 #include <REMORA_BoxLocalLoops.H>
+#include <REMORA_ExchangeProbe.H>
 #include <REMORA_MaskPoints.H>
 
 #include <optional>
@@ -1397,6 +1398,7 @@ REMORA::advance_2d (int lev,
                                                     vec_zeta[lev]->nGrowVect()},
                                     Vector<Periodicity>{per, per, per});
             });
+            exchange_probe(lev, *vec_ubar[lev], *vec_vbar[lev], *vec_zeta[lev], per);
             // Without boundary data from files, the conditions read and write only each
             // box's own data
             std::optional<BoxLocalLoops> bc_local;

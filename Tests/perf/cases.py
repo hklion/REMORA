@@ -124,6 +124,15 @@ CASES = {
                 width=1.536e6, depth=4000.0, dtmax=300.0),
 }
 
+# Timing probes of REMORA_ExchangeProbe.H
+for _b, _s in (("upwsmallnest", "nest"), ("dgyre", "dg")):
+    for _k, _x in (("base", []), ("sep1", ["remora.probe_separate = 1"]),
+                   ("mrg1", ["remora.probe_merged = 1"]), ("sep2", ["remora.probe_separate = 2"]),
+                   ("mrg2", ["remora.probe_merged = 2"]), ("scp5", ["remora.probe_scopes = 5"])):
+        CASES[_s + _k] = dict(CASES[_b], extra=CASES[_b]["extra"] + _x,
+                              base=None if _k == "base" else _s + "base",
+                              what=" ".join(_x) or "no probe")
+
 
 def step_size(c, size):
     """Barotropic Courant number 0.35 along x with 30 fast steps, as in perlmutter_phase1.sh."""

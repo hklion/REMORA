@@ -6,6 +6,7 @@ CEXE_headers += REMORA_BitwiseDiff.H
 CEXE_headers += REMORA_StaggeredBilinear.H
 CEXE_headers += REMORA_NonperiodicGeometry.H
 CEXE_headers += REMORA_BoxLocalLoops.H
+CEXE_headers += REMORA_ExchangeProbe.H
 CEXE_headers += REMORA_PeriodicImage.H
 CEXE_headers += REMORA_MaskPoints.H
 CEXE_headers += REMORA_Shortwave.H
