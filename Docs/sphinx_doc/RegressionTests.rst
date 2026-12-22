@@ -561,6 +561,17 @@ have different numbers of wet faces. ROMS's mean is then over the wet fine faces
 passes reproduce it by weighting each normal row by its wet count, and the check also covers ubar and
 vbar here. It measures 6e-16 relative, against a tolerance of 1e-12.
 
+``Seamount_ML_bar_transport`` hands ``ubar`` and ``vbar`` back as transport
+(``remora.cf_avgdown_bar_transport``) from a ratio-4 patch over the seamount's flank, with the
+bathymetry evaluated on level 1 and averaged down, so a parent face's depth is not the mean of the
+fine face depths under it. Without the stencil, ``remora.check_cf_avgdown`` sums the fine transports
+through each covered parent face after every average-down and aborts unless the parent's ``ubar``
+(``vbar``) times its own face length and depth matches; it measures below 2e-16 relative. Its control,
+``Seamount_ML_bar_transport_control_abort``, hands them back as velocities, as ROMS does, and must
+abort: there the two transports differ by 5% at the first average-down and by up to 20% in the
+first 120 steps. ``Seamount_ML_r5_bar_transport`` runs the ratio-5 stencil case with the transport
+hand-back, where the transport is smoothed and summed, and both checks pass.
+
 ``BoundaryLayer_ML_plot_z`` rebuilds each node's height the way a viewer does, from the plotfile header's
 ``prob_lo`` and ``dx`` plus the ``Nu_nd`` displacement, and aborts under ``remora.check_plot_z`` unless the
 top and bottom node layers of every level reproduce ``z_phys_nd``. With ``expand_plotvars_to_unif_rr`` the

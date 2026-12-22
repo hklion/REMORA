@@ -1112,6 +1112,22 @@ add_test_log(Seamount_ML_r5_avgdown "remora_exec" "CF average-down stencil")
 compose_test_input(DogboneAnalytic_MLmask_r5_avgdown DogboneAnalytic_MLmask)
 add_test_log(DogboneAnalytic_MLmask_r5_avgdown "remora_exec" "CF average-down stencil")
 
+# ubar and vbar handed back as transport (remora.cf_avgdown_bar_transport, #1032): over the
+# seamount's flank, with the parent's h the mean of the fine h, the parent's transport under the
+# patch must equal the sum of the fine transports to check_cf_tol. check_cf_avgdown aborts
+# otherwise, so reaching the printed line is the assertion.
+compose_test_input(Seamount_ML_bar_transport Seamount_hires_r4)
+add_test_log(Seamount_ML_bar_transport "remora_exec" "CF average-down transport")
+# Its control: handed back as velocities, as ROMS does, the same check must abort.
+compose_test_input_from_file(Seamount_ML_bar_transport_control_abort
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/Seamount_ML_bar_transport/Seamount_ML_bar_transport.i)
+add_test_abort(Seamount_ML_bar_transport_control_abort "remora_exec"
+               "barotropic transport under the patch differs from the fine level")
+# With the stencil: the transport is smoothed and summed, and both checks run.
+compose_test_input_from_file(Seamount_ML_r5_bar_transport
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/Seamount_ML_r5_avgdown/Seamount_ML_r5_avgdown.i)
+add_test_log(Seamount_ML_r5_bar_transport "remora_exec" "CF average-down transport")
+
 # The cached coarse-fine fills, checked against a recomputation on every replay
 # (remora.cf_2d_fill_cache = 2 aborts on any difference): three levels with a regrid every
 # step, a ratio-3 nest with masks, and a patch on the periodic seam of a domain bounded by
