@@ -42,9 +42,15 @@ def upwelling_boxes(nx, ny, arch, n):
 
 
 def ccs_boxes(nx, ny, arch, n):
-    if arch == "gpu":
-        return [(nx, ny) if n == 1 else (nx // 2, ny // 2)]
-    return [(21, 21) if n >= 128 else (21, 42) if n >= 64 else (42, 84)]
+    """One box per rank, all the same size, so that no rank waits for another. AMReX makes level-0
+    boxes from pairs of cells, so an odd size becomes the next smaller even one, with more boxes
+    than asked for. 168 x 336 divides evenly over 16, 32, 63 and 126 ranks, but not 64 or 128."""
+    fits = [(nx // i, ny // (n // i)) for i in range(1, n + 1)
+            if n % i == 0 and nx % (2 * i) == 0 and ny % (2 * (n // i)) == 0]
+    if not fits:
+        sys.exit(f"{nx} x {ny} does not divide into {n} equal boxes of even size; "
+                 "use another number of ranks")
+    return [min(fits, key=lambda b: (b[0] + b[1], b[0]))]
 
 
 def small_nest_boxes(nx, ny, arch, n):

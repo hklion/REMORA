@@ -122,6 +122,9 @@ Tests/perf/perlmutter_phase1.sh -A m1234 -a gpu -r "new:HEAD" -G "1 4" -y -N -C 
   `tiny_profiler.per_rank_file`, which the patch has to provide. `tiny_profiler_per_rank.patch`
   does: each run writes `per_rank.csv` with every rank's calls and seconds in every routine,
   which tells a rank that works from one that waits.
+- The `ccs` cases give every rank one box of the same size, so they run on CPU rank counts that
+  divide 168 x 336 into boxes of even size, such as `-c "16x1 32x4 126x1"`, and stop on others,
+  64 and 128 among them.
 - `particles` needs `-p`. A revision that predates an option ignores it and runs the base case,
   so compare old revisions only on cases whose options they have.
 
