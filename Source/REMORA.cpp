@@ -15,6 +15,7 @@
 #include <AMReX_buildInfo.H>
 
 #include <limits>
+#include <optional>
 
 using namespace amrex;
 
@@ -310,6 +311,13 @@ REMORA::Evolve ()
     //      for finer levels
     for (int step = istep[0]; step < max_step && cur_time < stop_elapsed; ++step)
     {
+#ifdef AMREX_TINY_PROFILING
+        // TinyProfiler reports the steps after the first ten in tables of their own, without
+        // the one-time costs of the first steps (communication patterns, memory pools).
+        std::optional<TinyProfileRegion> after_warm_up;
+        if (step >= first_step + 10) { after_warm_up.emplace("steps after the first 10"); }
+#endif
+
         amrex::Print() << "\nCoarse STEP " << step+1 << " starts ..." << std::endl;
 
         ComputeDt();

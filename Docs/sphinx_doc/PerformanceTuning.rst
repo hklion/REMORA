@@ -45,6 +45,9 @@ tables appear: exclusive times (a region without the regions it calls) and inclu
 times. For comparisons between runs use the inclusive time of ``REMORA::Evolve()``; it
 covers the time stepping and excludes initialization, the final plotfile and the profiler
 itself. The exclusive table is the one to read when looking for the costliest kernel.
+A run of more than ten steps then prints both tables again for the steps after the first ten
+(``BEGIN REGION steps after the first 10``). Take shares and costs per step from these, since
+the first steps also set up communication patterns and memory pools.
 
 **Target CPU.** ``REMORA_ENABLE_NATIVE_ARCH=ON`` (CMake) or ``NATIVE_ARCH=TRUE`` (GNU make)
 compiles for the CPU of the build machine (``-march=native``), which lets the stencil
