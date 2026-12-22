@@ -24,7 +24,7 @@ remora.bc.vbar.type   = flather flather flather flather
 remora.bc.zeta.type   = chapman chapman chapman chapman
 remora.bc.tke.type    = outflow outflow outflow outflow
 
-# The barotropic step, fixed_dt / ndtfast, is 0.35 of dx over the 198 m/s fast wave at 4000 m
+# The baroclinic step of level 1 limits fixed_dt, not the 198 m/s fast wave at 4000 m
 remora.fixed_dt = @DT@
 remora.ndtfast  = 30
 
