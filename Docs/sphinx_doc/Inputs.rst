@@ -459,13 +459,6 @@ List of Parameters
 |                                  | :math:`>` # of   |                    |                   |
 |                                  | grids            |                    |                   |
 +----------------------------------+------------------+--------------------+-------------------+
-| **remora.do_substep**            | whether to       | 0 if false, 1      | 1                 |
-|                                  | sub-step finer   | if true            |                   |
-|                                  |                  |                    |                   |
-|                                  | levels in time   | 0 selects the      |                   |
-|                                  |                  |                    |                   |
-|                                  |                  | lockstep driver    |                   |
-+----------------------------------+------------------+--------------------+-------------------+
 | **remora.dt_ref_ratio**          | time step        | integer > 0,       | spatial           |
 |                                  | ratio between    |                    |                   |
 |                                  |                  | one value or       | refinement        |
@@ -519,30 +512,23 @@ Notes
 -  **amr.max_grid_size** must be a multiple of **amr.blocking_factor**
    at every level
 
--  **remora.do_substep** = 1 is the default, and advances a finer level
-   **remora.dt_ref_ratio** times per parent step. Subcycling is **experimental**: multi-level
-   answers are not yet production quality, and a refined run should be checked against a
-   single-level one before being relied on. Setting it to 0 selects the lockstep driver,
-   which advances every level once per step, with the level-0 time step, through one shared
-   barotropic loop. Because that loop cannot hand a finer level the parent's completed mass
-   flux, it cannot impose that flux at a coarse-fine interface and conserves volume less well:
-   drift of 2.0e-6 against 2.9e-08 on DogboneAnalytic. It is kept for comparison with
-   non-subcycled answers and is expected to be deprecated.
+-  A finer level advances **remora.dt_ref_ratio** times per parent step (subcycling).
 
--  **amr.do_substep** is a deprecated alias for the above (amrex owns that namespace); it still
-   works but prints a deprecation warning. Setting both is an error.
+-  **remora.dt_ref_ratio** defaults to the spatial refinement ratio but need not equal it.
+   Setting it to 1 advances every level with the level-0 time step.
 
--  **remora.dt_ref_ratio** only has an effect when **remora.do_substep** = 1. It defaults to the
-   spatial refinement ratio but need not equal it. Setting it to 1 advances every level with the
-   level-0 time step, which is how the sub-stepped driver is compared against the lockstep one.
+-  **remora.do_substep** (and its older spelling **amr.do_substep**) used to choose between
+   subcycling and a lockstep driver, which has been removed. Setting it to 0 stops the run with
+   an error; **remora.dt_ref_ratio** = 1 gives every level the level-0 time step instead.
+   Setting it to 1 has no effect and prints a warning.
 
 -  **remora.do_reflux** (default 1) corrects the coarse tracer with the finer level's
    accumulated advective flux at their interface. As in ROMS's ``correct_tracer``, the correction
    is summed over each coarse column next to the interface and spread uniformly through it; land
    columns take none. The register holds the tracer that crossed each face, and the correction
    divides it by the receiving coarse cell's own area (``pm*pn``), as ROMS does, so the coarse
-   level gains what the fine level lost on a curvilinear grid too. It needs **remora.do_substep** = 1 and **remora.coupling_type** = TwoWay to
-   have any effect.
+   level gains what the fine level lost on a curvilinear grid too. It needs
+   **remora.coupling_type** = TwoWay to have any effect.
 
 -  **remora.reflux_clamp** (default 1) stops that correction driving a tracer negative, matching
    what ROMS does in ``correct_tracer_tile``. Set it to 0 to let the correction through unaltered.
@@ -566,8 +552,7 @@ Notes
       face. Not conservative in principle; about 3e-10 of volume drift in practice. The
       stencil reads (ratio - 1)/2 ghost cells of the fine level, so with it the largest
       horizontal refinement ratio is 5, or 7 when ubar and vbar are not averaged down
-      (``remora.do_substep = 0`` or ``remora.cf_avgdown_bar = 0``); a larger one is
-      rejected at startup.
+      (``remora.cf_avgdown_bar = 0``); a larger one is rejected at startup.
       ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
       average-down and aborts if they differ by more than ``remora.check_cf_tol`` (relative,
       the tolerance ``remora.check_cf_metrics`` also uses). It needs an odd ratio and
@@ -1110,15 +1095,15 @@ Examples of Usage
    | A fixed time step is not limited by the gravity wave limit above. Instead REMORA warns
      when the fast step on some level may be unstable: when its barotropic Courant number
      ``sqrt(g*h) * dtfast * sqrt(pm**2 + pn**2)`` exceeds 1.4. That value was measured, not
-     derived, on the three-level Advection case under the lockstep driver: over 40 steps its
+     derived, on the three-level Advection case with every level at the level-0 time step:
+     over 40 steps its
      finest level survived at 1.08 and 1.45 and failed from 1.74 up. The limit is not sharp
      (1.97 survived where 1.74 failed), so the warning starts below the lowest failure seen.
      It is well above **remora.cfl**, which the estimate applies, so a fixed step between the
      two runs without a warning. The warning names the level and the Courant number, and the
      **remora.ndtfast** or **remora.fixed_dt** that would bring it to 1.4 or below. Each level
-     is checked with the time step it actually takes: the lockstep driver
-     (**remora.do_substep** = 0) and **remora.dt_ref_ratio** = 1 give every refined level the
-     level-0 time step, so there the finest level, whose cells are smallest, sets the limit.
+     is checked with the time step it actually takes: **remora.dt_ref_ratio** = 1 gives every
+     refined level the level-0 time step, so there the finest level, whose cells are smallest, sets the limit.
      The levels made at initialization are checked before the first step. A level that a
      regrid adds, or whose grids it changes, is checked at the start of the next coarse step,
      so it has already taken one step. Past the limit the barotropic solution can grow from

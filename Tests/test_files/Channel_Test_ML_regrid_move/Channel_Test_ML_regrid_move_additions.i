@@ -27,4 +27,4 @@ remora.coupling_type = OneWay
 
 amr.regrid_int = 2
 amr.max_grid_size = 64
-remora.do_substep = 0
+remora.dt_ref_ratio = 1

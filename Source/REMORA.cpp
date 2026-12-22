@@ -253,7 +253,7 @@ REMORA::init_ref_ratios ()
     // NGROW for ubar and vbar, NGROW+1 for the 3D velocities and their masks.
     if (max_level > 0 && cf_avgdown_stencil &&
         solverChoice.coupling_type == CouplingType::two_way) {
-        const int ngrow = (do_substep && cf_avgdown_bar) ? NGROW : NGROW + 1;
+        const int ngrow = cf_avgdown_bar ? NGROW : NGROW + 1;
         const int max_ratio = 2 * ngrow + 1;
         for (int lev = 0; lev < max_level; ++lev) {
             for (int d = 0; d < 2; ++d) {
@@ -307,7 +307,7 @@ REMORA::Evolve ()
     int reported_finest = -1;
 
     // Take one coarse timestep by calling timeStep -- which recursively calls timeStep
-    //      for finer levels (with or without subcycling)
+    //      for finer levels
     for (int step = istep[0]; step < max_step && cur_time < stop_elapsed; ++step)
     {
         amrex::Print() << "\nCoarse STEP " << step+1 << " starts ..." << std::endl;
@@ -326,14 +326,8 @@ REMORA::Evolve ()
         int iteration = 1;
         auto dEvolveTime0 = amrex::second();
 
-        // timeStep recurses into finer levels nsubsteps[lev+1] times; timeStepML advances
-        // every level once through one shared barotropic loop.
-        if (max_level == 0 || do_substep) {
-            timeStep(lev, cur_time, iteration);
-        }
-        else {
-            timeStepML(cur_time, iteration);
-        }
+        // timeStep recurses into finer levels nsubsteps[lev+1] times.
+        timeStep(lev, cur_time, iteration);
 
         cur_time  += dt[0];
 
@@ -466,7 +460,7 @@ REMORA::update_wvel_before_checkpoint_step (int step, Real cur_time, Real stop_e
 void
 REMORA::reflux_to (int lev)
 {
-    if (!(do_reflux && do_substep) || lev >= finest_level ||
+    if (!do_reflux || lev >= finest_level ||
         solverChoice.coupling_type != CouplingType::two_way) {
         return;
     }
@@ -555,9 +549,7 @@ REMORA::post_timestep (int nstep, Real time, Real dt_lev0)
     // says so through levels_averaged_down. With nothing in between, the fine data and the
     // coarse values the average writes are what it left, so doing it again changes nothing.
     // An output in between can change both (it refills ghost cells and rewrites masked
-    // cells), so then it runs. timeStepML averages coarse pair first, which with three or
-    // more levels leaves a coarse level averaged from a stale middle one, so after it this
-    // always runs.
+    // cells), so then it runs.
     if (solverChoice.coupling_type == CouplingType::two_way && !levels_averaged_down)
     {
         for (int lev = finest_level-1; lev >= 0; lev--)
@@ -2824,35 +2816,24 @@ REMORA::ReadParameters ()
     // Number of barotropic (fast) steps taken per baroclinic (slow) step.
     pp.queryAdd("ndtfast", ndtfast);
 
-    // 0 selects timeStepML, kept as a comparison path. amr.do_substep is a
-    // deprecated alias; read it first so the queryAdd below records the value
-    // under remora.do_substep.
-    {
-        ParmParse pp_amr("amr");
-        if (pp_amr.contains("do_substep")) {
-            if (pp.contains("do_substep")) {
-                amrex::Abort("remora.do_substep and amr.do_substep are both specified. "
-                             "Please use only remora.do_substep");
+    // remora.do_substep (and its older spelling amr.do_substep) chose between the subcycled
+    // driver and a lockstep one, which has been removed. 0 asked for the removed driver, so it
+    // stops the run rather than silently changing what the run does; 1 is what every run now
+    // does, so it only draws a warning.
+    for (const char* prefix : {"remora", "amr"}) {
+        ParmParse pp_sub(prefix);
+        if (pp_sub.contains("do_substep")) {
+            int substep = 1;
+            pp_sub.query("do_substep", substep);
+            const std::string name = std::string(prefix) + ".do_substep";
+            if (!substep) {
+                amrex::Abort(name + " = 0 selected the lockstep driver, which has been "
+                             "removed. remora.dt_ref_ratio = 1 gives every level the "
+                             "level-0 timestep.");
             }
-            amrex::Print() << "WARNING: amr.do_substep is deprecated. "
-                           << "Please use remora.do_substep instead." << std::endl;
-            pp_amr.queryAdd("do_substep", do_substep);
-        }
-    }
-    pp.queryAdd("do_substep", do_substep);
-
-    if (max_level > 0) {
-        if (do_substep) {
-            amrex::Print() << "WARNING: subcycling refined levels in time is EXPERIMENTAL.\n"
-                           << "         Multi-level answers are not yet considered production\n"
-                           << "         quality; check them against a single-level run before\n"
-                           << "         relying on them. remora.do_substep = 0 selects the\n"
-                           << "         lockstep driver instead.\n";
-        } else {
-            amrex::Print() << "NOTE: remora.do_substep = 0 selects the lockstep driver. It cannot\n"
-                           << "      impose the parent's mass flux at a coarse-fine interface, so\n"
-                           << "      it conserves volume less well: 2.0e-6 against 2.9e-08 on\n"
-                           << "      Dogbone. Refinement is EXPERIMENTAL on either driver.\n";
+            amrex::Print() << "WARNING: " << name << " no longer has any effect: refined "
+                           << "levels always subcycle in time. Remove it from the inputs."
+                           << std::endl;
         }
     }
 
@@ -2860,15 +2841,15 @@ REMORA::ReadParameters ()
     // from the imposed velocity. See set_2d_cf_flux.
     pp.queryAdd("cf_impose_flux", cf_impose_flux);
 
-    // See set_2d_cf_bcs. Only has an effect when remora.do_substep = 1.
+    // See set_2d_cf_bcs.
     pp.queryAdd("time_interp_flux", time_interp_flux);
     pp.queryAdd("cf_flux_trend", cf_flux_trend);
     if (time_interp_flux && cf_flux_trend) {
         amrex::Abort("remora.time_interp_flux and remora.cf_flux_trend cannot both be on");
     }
 
-    // Tracer flux correction at the coarse-fine interface. Needs remora.do_substep and
-    // two-way coupling to do anything.
+    // Tracer flux correction at the coarse-fine interface. Needs two-way coupling to do
+    // anything.
     pp.queryAdd("do_reflux", do_reflux);
 
     // Mirror ROMS's fine2coarse, which returns every covered cell but not the perimeter's
@@ -2935,9 +2916,8 @@ REMORA::ReadParameters ()
     pp.queryAdd("check_plot_z", check_plot_z);
     pp.queryAdd("check_plot_z_tol", check_plot_z_tol);
 
-    // Advance and timeStepML form the fast step as dt / ndtfast, and set_weights sizes
-    // the barotropic filter with the same number, so a non-positive value divides by zero
-    // at all three sites. Nothing can infer it: dt is not known until run time on a
+    // Advance forms the fast step as dt / ndtfast, and set_weights sizes the barotropic
+    // filter with the same number, so a non-positive value divides by zero at both sites. Nothing can infer it: dt is not known until run time on a
     // CFL-driven run.
     if (ndtfast <= 0) {
         amrex::Abort("remora.ndtfast must be a positive integer: it is the number of "
@@ -3356,7 +3336,7 @@ REMORA::check_cf_metrics (int crse_lev)
  * none is wet. AverageDownTo forms the same mean in two passes (smooth_faces_along, then the
  * faces that tile the coarse face, weighted by their wet counts), so the two agree to roundoff
  * with or without land under the patch. Covers the 3D velocities and, when they are averaged
- * down (remora.do_substep with remora.cf_avgdown_bar), components 0 and 1 of ubar and vbar.
+ * down (remora.cf_avgdown_bar), components 0 and 1 of ubar and vbar.
  * ROMS refines only by odd ratios, where the stencil tiles the coarse cell; this check is
  * defined only for those, and only with remora.cf_avgdown_stencil.
  *
@@ -3396,7 +3376,7 @@ REMORA::check_cf_avgdown (int crse_lev)
     struct Pair { const MultiFab* fine; const MultiFab* crse; int dir; int ncomp; };
     Vector<Pair> pairs{{xvel_new[flev], xvel_new[crse_lev], 0, 1},
                        {yvel_new[flev], yvel_new[crse_lev], 1, 1}};
-    if (do_substep && cf_avgdown_bar) {
+    if (cf_avgdown_bar) {
         pairs.push_back({vec_ubar[flev].get(), vec_ubar[crse_lev].get(), 0, 2});
         pairs.push_back({vec_vbar[flev].get(), vec_vbar[crse_lev].get(), 1, 2});
     }
@@ -3515,7 +3495,6 @@ void
 REMORA::set_nsubsteps (int nlevs_max)
 {
     nsubsteps.resize(nlevs_max, 1);
-    if (!do_substep) { return; }
 
     for (int lev = 1; lev <= max_level; ++lev) {
         nsubsteps[lev] = MaxRefRatio(lev-1);
@@ -3764,8 +3743,8 @@ REMORA::AverageDownTo (int crse_lev)
 
     // Hand the child's 2D momentum back, as ROMS's fine2coarse does. The parent's next
     // advance_2d reads ubar(krhs) to form DUon, so dropping this moves Dogbone's x-velocity
-    // by 9%. Subcycling only: timeStepML does not hand ubar/vbar back.
-    if (do_substep && cf_avgdown_bar) {
+    // by 9%.
+    if (cf_avgdown_bar) {
         // Components 0 and 1 only. The three are leapfrog slots rotating per level, so the
         // two levels need not agree on which holds what -- but update_massflux_3d has just
         // set both of these to the same velocity, so averaging them cannot mix time levels.

@@ -67,7 +67,7 @@ REMORA::advance_3d (int lev, MultiFab& mf_cons,
     // ROMS accumulates the finer level's perimeter tracer flux over its substeps and
     // subtracts the mismatch against the coarse flux from the coarse ring (correct_tracer,
     // nesting.F). YAFluxRegister is the same construction.
-    const bool refluxing = do_reflux && do_substep && finest_level > 0 &&
+    const bool refluxing = do_reflux && finest_level > 0 &&
                            (solverChoice.coupling_type == CouplingType::two_way);
 
     // Because zeta may have changed

@@ -1,6 +1,6 @@
 # ------------------  INPUTS TO MAIN PROGRAM  -------------------
 #
-# Advection_ML with time subcycling stated explicitly rather than taken from the default.
+# Advection_ML, checking that time subcycling engages.
 # Level 1 takes 2 steps of dt[0]/2 per level-0 step via the recursive REMORA::timeStep. This
 # lane asserts that subcycling engages at all; Advection_ML pins the answers.
 #
@@ -22,9 +22,6 @@ remora.is_periodic = 1 1 0
 # TIME STEP CONTROL
 remora.fixed_dt       = 100.0 # Timestep size (seconds)
 remora.ndtfast  = 10
-
-# TIME SUBCYCLING
-remora.do_substep = 1
 
 # DIAGNOSTICS & VERBOSITY
 remora.sum_interval   = 10       # timesteps between computing mass

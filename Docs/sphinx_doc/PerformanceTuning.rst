@@ -179,8 +179,8 @@ the time step. Neither choice changes the answers of a run that uses the same ti
 Refined runs
 ------------
 
-Each level's boxes are distributed over all the ranks separately, and with subcycling
-(``remora.do_substep = 1``, the default) a fine level takes several steps per coarse step.
+Each level's boxes are distributed over all the ranks separately, and with subcycling a fine
+level takes several steps per coarse step.
 The levels take their steps one after another, and within a level's step the ranks exchange
 halos at every barotropic step, so at each exchange the ranks wait for the one with the most
 work on that level. What counts is therefore the balance of each level on its own: a rank

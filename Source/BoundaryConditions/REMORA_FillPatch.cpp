@@ -320,41 +320,6 @@ REMORA::coarse_for_interp (int crse_lev, MultiFab& crse, MultiFab& scratch, bool
 }
 
 /**
- * In lockstep a fine level fills its barotropic component knew from its parent at every fast
- * step, while the parent is partway through the same step. Each level takes the newest fast
- * step from component 0 or 1 by the parity of its own step count, so the two agree only if
- * their step counts have the same parity. That holds for levels made at the start, but not for
- * one made during the run at a parent step of the other parity. Component 2, the predictor,
- * is the same on both.
- *
- * @param[in] lev  fine level
- * @return whether components 0 and 1 of level lev and of its parent are swapped
- */
-bool
-REMORA::lockstep_bar_slots_swapped (int lev) const
-{
-    return !do_substep && (istep[lev] - istep[lev-1]) % 2 != 0;
-}
-
-/**
- * @param[in   ] lev      fine level
- * @param[inout] crse     the parent's ubar, vbar or zeta, with three components
- * @param[inout] scratch  storage for the reordered copy, used only when one is needed
- * @return crse itself, or a copy with components 0 and 1 swapped (lockstep_bar_slots_swapped)
- */
-MultiFab&
-REMORA::coarse_bar_slots (int lev, MultiFab& crse, MultiFab& scratch) const
-{
-    if (!lockstep_bar_slots_swapped(lev)) { return crse; }
-    const IntVect ng = crse.nGrowVect();
-    scratch.define(crse.boxArray(), crse.DistributionMap(), crse.nComp(), ng);
-    MultiFab::Copy(scratch, crse, 1, 0, 1, ng);
-    MultiFab::Copy(scratch, crse, 0, 1, 1, ng);
-    MultiFab::Copy(scratch, crse, 2, 2, 1, ng);
-    return scratch;
-}
-
-/**
  * @param[in   ] crse_lev  level of crse
  * @param[inout] crse      coarse data; its ghost cells are exchanged in place
  * @param[in   ] reuse     whether an exchange already made while crse_lev is frozen counts
@@ -543,7 +508,7 @@ REMORA::FillPatch (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab*> c
         // instead of exchanging and interpolating the parent again on every fast step.
         const bool cacheable = cf_2d_cacheable(lev, cf_cache_slot, mf_to_fill, ncomp, fill_set);
         // What the fill interpolates from, which the cached values must have come from too
-        const bool crse_pair = do_substep && int(mfs_crse_old.size()) >= lev
+        const bool crse_pair = int(mfs_crse_old.size()) >= lev
                                && int(mfs_crse_new.size()) >= lev;
         const MultiFab* crse_src = crse_pair ? mfs_crse_old[lev-1] : mfs[lev-1];
         CF2DCache* cache = nullptr;
@@ -565,8 +530,8 @@ REMORA::FillPatch (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab*> c
             Vector<Real> ftime    = {t_old[lev], t_new[lev]};
             // A subcycled fine level asks for times inside the parent's step, so the coarse
             // contribution has to be interpolated. Passing one MultiFab twice makes
-            // FillPatchTwoLevels return it whatever the time: fine in lockstep, wrong for
-            // subcycling.
+            // FillPatchTwoLevels return it whatever the time, which is right only when the
+            // parent is already at that time.
             MultiFab crse_scratch, crse_old_scratch, crse_new_scratch;
             Vector<MultiFab*> cmf;
             Vector<Real> ctime;
@@ -675,7 +640,7 @@ bool
 REMORA::cf_2d_cacheable (int lev, int slot, const MultiFab& mf, int ncomp, bool fill_set) const
 {
     const bool is_face = mf.ixType() != IndexType(IntVect(0,0,0));
-    return slot >= 0 && cf_2d_fill_cache > 0 && do_substep
+    return slot >= 0 && cf_2d_fill_cache > 0
         && ncomp == 1 && int(cf_crse_gen.size()) >= lev
         && (!is_face || (fill_set && cf_width >= 0 && cf_set_width >= 0));
 }
@@ -1095,12 +1060,12 @@ REMORA::FillPatchNoBC (int lev, Real time, MultiFab& mf_to_fill, Vector<MultiFab
         Vector<Real> ftime    = {t_old[lev], t_new[lev]};
         // A subcycled fine level asks for times inside the parent's step, so the coarse
         // contribution has to be interpolated. Passing one MultiFab twice makes
-        // FillPatchTwoLevels return it whatever the time: fine in lockstep, wrong for
-        // subcycling.
+        // FillPatchTwoLevels return it whatever the time, which is right only when the
+        // parent is already at that time.
         MultiFab crse_scratch, crse_old_scratch, crse_new_scratch;
         Vector<MultiFab*> cmf;
         Vector<Real> ctime;
-        if (do_substep && int(mfs_crse_old.size()) >= lev && int(mfs_crse_new.size()) >= lev) {
+        if (int(mfs_crse_old.size()) >= lev && int(mfs_crse_new.size()) >= lev) {
             cmf   = {&coarse_for_interp(lev-1, *mfs_crse_old[lev-1], crse_old_scratch, true),
                      &coarse_for_interp(lev-1, *mfs_crse_new[lev-1], crse_new_scratch, true)};
             ctime = {t_old[lev-1], t_new[lev-1]};

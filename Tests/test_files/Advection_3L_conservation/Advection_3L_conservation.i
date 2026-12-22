@@ -24,9 +24,6 @@ remora.is_periodic = 1 1 0
 remora.fixed_dt       = 100.0 # Timestep size (seconds)
 remora.ndtfast  = 10
 
-# TIME SUBCYCLING
-remora.do_substep = 1
-
 # DIAGNOSTICS & VERBOSITY
 remora.sum_interval   = 10       # timesteps between computing mass
 remora.v              = 0       # verbosity in REMORA.cpp (0: none, 1: print boxes, etc, 2: print values)

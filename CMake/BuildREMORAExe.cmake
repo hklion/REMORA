@@ -189,7 +189,6 @@ function(build_remora_lib remora_lib_name)
        ${SRC_DIR}/TimeIntegration/REMORA_vert_mean_3d.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_ComputeTimestep.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_TimeStep.cpp
-       ${SRC_DIR}/TimeIntegration/REMORA_TimeStepML.cpp
        ${SRC_DIR}/TimeIntegration/REMORA_set_weights.cpp
   )
 

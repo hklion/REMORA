@@ -17,5 +17,4 @@ amr.max_grid_size = 64
 
 # A child takes its boundary flux from its parent's step average plus its trend in time, which
 # the parent's stored flux from its previous step sets
-remora.do_substep = 1
 remora.cf_flux_trend = 1

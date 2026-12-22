@@ -8,7 +8,7 @@ remora.use_coriolis = false
 remora.n_cell = 20 40 40
 remora.max_step = 8
 remora.plot_int = 8
-remora.do_substep = 0
+remora.dt_ref_ratio = 1
 
 # Thin cells at the surface and weak stratification, so that the surface layer spans several
 # cells. Under cooling its depth depends on the depth of the previous step.

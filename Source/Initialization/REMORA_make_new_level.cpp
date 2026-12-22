@@ -351,7 +351,7 @@ REMORA::RemakeLevel (int lev, Real time, const BoxArray& ba, const DistributionM
     // init_stuff also replaces the barotropic flux this level stored at the end of its last
     // step, Dubar_new and Dvbar_new, which a subcycled finer level interpolates in time (see
     // store_2d_flux). Retain it too, unless it is not set yet (Dubar_fresh).
-    const bool has_stored_flux = do_substep && lev < finest_level && !Dubar_fresh[lev];
+    const bool has_stored_flux = lev < finest_level && !Dubar_fresh[lev];
     std::unique_ptr<MultiFab> old_Dubar, old_Dvbar;
     if (has_stored_flux) {
         old_Dubar = std::move(vec_Dubar_new[lev]);

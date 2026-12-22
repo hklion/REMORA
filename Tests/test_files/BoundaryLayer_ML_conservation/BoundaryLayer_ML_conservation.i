@@ -20,7 +20,6 @@ geometry.prob_hi     =  100000. 5000.       0.
 amr.n_cell           =  39     4      30
 
 # REFINEMENT
-remora.do_substep    = 1
 remora.coupling_type = "TwoWay"
 remora.do_reflux     = 1
 remora.reflux_clamp  = 0

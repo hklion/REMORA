@@ -200,7 +200,7 @@ void REMORA::evolveTracers (int a_lev, Real a_dt_lev)
         // periodic boundaries. Fill copies with the physical and coarse/fine boundary
         // conditions at the end of the step. The model's own velocity ghosts are left alone:
         // refilling them with the physical boundary conditions here changes the answer on
-        // open boundaries (see timeStepML).
+        // open boundaries: on the open-boundary dogbone it moves the answer away from ROMS.
         //
         // As at initialization and regrid, each copy is its own "calc" field, with no time
         // step: the NetCDF radiation conditions read the calc field unguarded. With calc

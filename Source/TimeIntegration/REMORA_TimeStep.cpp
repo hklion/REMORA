@@ -52,7 +52,7 @@ REMORA::timeStep (int lev, Real time, int iteration)
                 }
 
                 // If there are newly created levels, set the time step. nsubsteps, not the
-                // refinement ratio: without subcycling every level shares dt[0].
+                // refinement ratio: remora.dt_ref_ratio can differ from it.
                 for (int k = old_finest+1; k <= finest_level; ++k) {
                     dt[k] = dt[k-1] / nsubsteps[k];
                 }

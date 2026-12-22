@@ -11,8 +11,9 @@ using namespace amrex;
 namespace {
 /**
  * Barotropic Courant number sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) above which a fixed time
- * step draws a warning. Measured, not derived, on the three-level Advection case under the
- * lockstep driver (Advection_3L_lockstep_plotint with fewer fast steps): over 40 steps its
+ * step draws a warning. Measured, not derived, on the three-level Advection case with every
+ * level taking the level-0 step (the since-removed lockstep driver, with fewer fast steps,
+ * which steps as remora.dt_ref_ratio = 1 does): over 40 steps its
  * finest level survived at 1.08 and 1.45 and failed from 1.74 up. The limit is not sharp, since
  * 1.97 survived while 1.74 failed, so the warning starts below the lowest failure seen.
  */
@@ -58,8 +59,7 @@ REMORA::print_timestep_hierarchy () const
     if (max_level == 0) { return; }
 
     amrex::Print() << "\n Timestep hierarchy"
-                   << "  (remora.do_substep = " << do_substep
-                   << ", remora.ndtfast = " << ndtfast
+                   << "  (remora.ndtfast = " << ndtfast
                    << ", nfast = " << nfast << ")\n"
                    << " ==================\n\n"
                    << "  Level  Ref ratio   Substeps  Fast steps      Slow dt      Fast dt\n"
@@ -145,8 +145,8 @@ REMORA::ComputeDt ()
  * Warn when remora.fixed_dt gives some level a fast step that may be unstable: one whose
  * barotropic Courant number sqrt(g h) * dtfast * sqrt(pm^2 + pn^2) exceeds
  * fast_step_courant_limit. dtfast is dt_lev / ndtfast, where dt_lev is the step the level
- * takes: fixed_dt divided by the substep counts of the levels down to it, so under the lockstep
- * driver or remora.dt_ref_ratio = 1 every level takes the level-0 step. Each level is checked
+ * takes: fixed_dt divided by the substep counts of the levels down to it, so under
+ * remora.dt_ref_ratio = 1 every level takes the level-0 step. Each level is checked
  * once per layout, the first time ComputeDt sees it. The levels made at initialization are
  * checked before the first step; a level that a regrid inside a coarse step adds or remakes
  * takes that step first and is checked at the start of the next coarse step. A level is warned

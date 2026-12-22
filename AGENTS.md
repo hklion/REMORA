@@ -22,7 +22,7 @@ around a change and match it. The rules below are conventions that are easy to m
 - `cmake -S . -B Build -DCMAKE_BUILD_TYPE=Release -DREMORA_ENABLE_MPI=ON
   -DREMORA_ENABLE_ALL_WARNINGS=ON -DREMORA_ENABLE_TESTS=ON -DREMORA_ENABLE_FCOMPARE=ON`:
   a test build. Without `REMORA_ENABLE_FCOMPARE` every comparison test fails as "not found".
-  CI (`.github/workflows/ci.yml`) uses the same flags with `Debug`.
+  CI uses these flags too; "Testing and Verification" says which job builds and runs what.
 - `cmake --build Build -j 4`, then `ctest --test-dir Build -j 2 --output-on-failure`. Each
   regression test runs on 2 MPI ranks.
 - `-DREMORA_ENABLE_PNETCDF=ON` is the only way to define `REMORA_USE_NETCDF`. There is no
@@ -169,6 +169,30 @@ GPU and build-configuration traps that CPU builds miss:
   the test fails.
 - Register tests in `Tests/CTestList.cmake` with the existing helpers (`add_test_r`,
   `add_test_equiv`, `add_test_abort`, ...). Run `ctest -R <Name>` first, then the full suite.
+- A test's labels decide which CI jobs run it:
+  - `regression`: every helper adds it. The PnetCDF job (Release, MPI, PnetCDF and
+    REMORA-data) and the Windows job (Release, no MPI, no PnetCDF) run all of these, so a
+    test must pass on one rank as well as two.
+  - `unit`: the PnetCDF job runs these.
+  - `debug`: the only label the "GNU@9.3 C++20 Debug" job runs, in a Debug build without
+    PnetCDF. It covers `DEBUG_TESTS` at the end of `Tests/CTestList.cmake` plus every unit test.
+  - The GPU jobs only build.
+- Add a test to `DEBUG_TESTS` when it is the cheapest test that runs code no listed test runs.
+  - What counts as new code: a new kernel; a new ghost-cell, box or interpolation path; a new
+    multilevel, regrid or restart path; or a new way of allocating or filling a field.
+  - Why: there, Debug's array bounds checks, `AMREX_ASSERT` and signalling-NaN fill find reads
+    outside a box and values nobody set. A test that checks a different answer from code the
+    list already runs gains nothing from Debug.
+  - Add one test per new path, the shortest that reaches it (Debug is 20–40× slower than
+    Release; aim for a few seconds in Release), and not its variants: gold comparisons, restart
+    or layout permutations, `_control` runs, option sweeps over the same code, and abort tests
+    (unless, like `TidalBoundary_no_pnetcdf_abort`, one is the only test of a build configuration).
+  - Keep the list near 10 minutes in Debug: to add a slow case, drop one it supersedes.
+    Configuring fails if the list names a test that doesn't exist.
+- A test that needs PnetCDF or REMORA-data runs only in the PnetCDF job, so it can't be in the
+  `debug` list. Reach the same code from an idealized case if Debug matters there. A test that
+  reads a new REMORA-data file needs that file listed in `Tests/REMORA_data_files.txt`, because
+  CI checks out only the listed files.
 - Every test added, renamed or removed in `Tests/CTestList.cmake` needs the matching change
   to the test lists in `Docs/sphinx_doc/testing.rst` and `Docs/sphinx_doc/RegressionTests.rst`,
   in the same PR. Before opening or updating a PR, compare the test names it adds against
@@ -181,11 +205,13 @@ GPU and build-configuration traps that CPU builds miss:
   go in the existing structure (`CTestList.cmake`, `Tests/test_files/`, `Tests/Unit/`).
 - A kernel with per-tile state needs a tiled-versus-untiled bitwise test (`add_test_layout`)
   on a case that varies in both x and y, such as Seamount.
-- Before pushing or opening a PR, a local Release build and ctest is enough; a local Debug
-  build takes too long. After pushing, check CI: its Debug build traps FPEs on signalling
-  NaNs that Release misses (reproduce one in Release with
-  `amrex.init_snan=1 amrex.fpe_trap_invalid=1`), and its CUDA/HIP/SYCL jobs are the first
-  run of device code on GPU.
+- Before pushing or opening a PR, a local Release build and ctest is enough. For new code in
+  the `debug` list, a local Debug build running `ctest -L debug` takes about 10 minutes. After
+  pushing, check CI:
+  - Its Debug job traps FPEs on signalling NaNs that Release misses, in inputs that set
+    `amrex.fpe_trap_invalid`. Reproduce one in Release with
+    `amrex.init_snan=1 amrex.fpe_trap_invalid=1`.
+  - Its CUDA/HIP/SYCL jobs are the first compile of device code.
 - Only the PnetCDF CI job has NetCDF. It runs the NetCDF history output tests and the tests on
   files from REMORA-data, which need `-DREMORA_DATA_DIR=<path>` locally. Prefer tests that need no
   NetCDF. Also build the no-PnetCDF configuration when the work was done in a PnetCDF build.

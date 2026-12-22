@@ -238,15 +238,12 @@ int main (int argc, char* argv[])
                 check_equal(*fine[f], *saved[f], fine[f]->nComp());
             }
             // The per-step ghost fill takes the coarse previous (0.02) and latest (0.04) slots,
-            // and a subcycled level interpolates them to its own time, here a quarter of the
-            // coarse step. In lockstep both fine slots get the latest. A slot-for-slot copy
-            // would leave 0.02 in fine slot 0.
+            // and the fine level interpolates them to its own time, here a quarter of the
+            // coarse step. A slot-for-slot copy would leave 0.02 in fine slot 0.
             {
-                int do_substep = 1;
-                ParmParse("remora").query("do_substep", do_substep);
                 const Real t0 = model.get_t_old(0);
                 model.fill_gls_ghosts(1, t0 + Real(0.25)*(time - t0));
-                const Real expected = do_substep ? Real(0.025) : Real(0.04);
+                const Real expected = Real(0.025);
                 check_coarse_fine_ghosts(*model.vec_tke[1], model.Geom(1), expected);
                 check_coarse_fine_ghosts(*model.vec_gls[1], model.Geom(1), expected);
             }

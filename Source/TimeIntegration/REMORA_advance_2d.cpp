@@ -719,7 +719,7 @@ REMORA::advance_2d (int lev,
     }
 
     // Whether set_2d_cf_flux may replace the fluxes on the coarse-fine interface faces below
-    const bool cf_flux = do_substep && cf_impose_flux && lev > 0;
+    const bool cf_flux = cf_impose_flux && lev > 0;
 
     // Whether the fluxes are exchanged after they are computed (see the exchange below). The
     // time averages must see the fluxes as they are after it, so then they are taken in a
@@ -1331,8 +1331,8 @@ REMORA::advance_2d (int lev,
         // and the NESTING_DEBUG check run). Every fast step instead re-applies the parent's
         // step-averaged transport twenty times per step rather than letting the barotropic
         // solver carry the interface.
-        const bool set_2d_now = do_substep &&
-            ((cf_set_2d_bcs == 1) || (cf_set_2d_bcs == 2 && my_iif == 0));
+        const bool set_2d_now =
+            (cf_set_2d_bcs == 1) || (cf_set_2d_bcs == 2 && my_iif == 0);
 
         // On a fine level clear of the domain boundary (cf_2d_interior), set_2d_cf_bcs runs
         // just before the replayed fill's exchange, so that one exchange carries the interface
@@ -1493,14 +1493,9 @@ REMORA::advance_2d (int lev,
                                                     vec_vbar[lev]->nGrowVect()},
                                     Vector<Periodicity>{per, per});
             } else {
-                MultiFab ubar_scratch, vbar_scratch;
-                Vector<MultiFab*> ubar_levs = GetVecOfPtrs(vec_ubar);
-                Vector<MultiFab*> vbar_levs = GetVecOfPtrs(vec_vbar);
-                ubar_levs[lev-1] = &coarse_bar_slots(lev, *vec_ubar[lev-1], ubar_scratch);
-                vbar_levs[lev-1] = &coarse_bar_slots(lev, *vec_vbar[lev-1], vbar_scratch);
-                FillPatchNoBC(lev, t_old[lev], *vec_ubar[lev], ubar_levs, bdy_ubar(),
+                FillPatchNoBC(lev, t_old[lev], *vec_ubar[lev], GetVecOfPtrs(vec_ubar), bdy_ubar(),
                           knew, false,false);
-                FillPatchNoBC(lev, t_old[lev], *vec_vbar[lev], vbar_levs, bdy_vbar(),
+                FillPatchNoBC(lev, t_old[lev], *vec_vbar[lev], GetVecOfPtrs(vec_vbar), bdy_vbar(),
                           knew, false,false);
             }
         }
@@ -1610,30 +1605,21 @@ REMORA::fill_2d_from_parent (int lev, Real time, int knew, int know, Real dt2d,
                              const MultiFab& ubar_know, const MultiFab& vbar_know,
                              const MultiFab& zeta_know)
 {
-    // In lockstep the parent's components may be ordered differently (coarse_bar_slots)
-    MultiFab ubar_scratch, vbar_scratch, zeta_scratch;
-    Vector<MultiFab*> ubar_levs = GetVecOfPtrs(vec_ubar);
-    Vector<MultiFab*> vbar_levs = GetVecOfPtrs(vec_vbar);
-    Vector<MultiFab*> zeta_levs = GetVecOfPtrs(vec_zeta);
-    ubar_levs[lev-1] = &coarse_bar_slots(lev, *vec_ubar[lev-1], ubar_scratch);
-    vbar_levs[lev-1] = &coarse_bar_slots(lev, *vec_vbar[lev-1], vbar_scratch);
-    zeta_levs[lev-1] = &coarse_bar_slots(lev, *vec_zeta[lev-1], zeta_scratch);
-
     // The last argument names the cf_2d_cache slot: within a parent step these fills
     // repeat for the same few (component, time) pairs
-    FillPatch(lev, time, *vec_ubar[lev], ubar_levs, ubar_bc(), bdy_ubar(),
+    FillPatch(lev, time, *vec_ubar[lev], GetVecOfPtrs(vec_ubar), ubar_bc(), bdy_ubar(),
               knew, false,true, 0,know, dt2d, ubar_know, {}, {}, 0);
-    FillPatch(lev, time, *vec_vbar[lev], vbar_levs, vbar_bc(), bdy_vbar(),
+    FillPatch(lev, time, *vec_vbar[lev], GetVecOfPtrs(vec_vbar), vbar_bc(), bdy_vbar(),
               knew, false,true, 0,know, dt2d, vbar_know, {}, {}, 1);
     // With the snapshot pair the coarse contribution is interpolated onto the fill time,
     // which timeStep guarantees lies inside the parent's step; without it FillPatch falls
     // back to the parent frozen at the end of that step. See roll_2d_snapshot.
     if (zeta_fill_from_snapshots(lev)) {
-        FillPatch(lev, time, *vec_zeta[lev], zeta_levs, zeta_bc(), bdy_zeta(),
+        FillPatch(lev, time, *vec_zeta[lev], GetVecOfPtrs(vec_zeta), zeta_bc(), bdy_zeta(),
                   knew, false,false, 0,know, dt2d, zeta_know,
                   GetVecOfPtrs(vec_zeta_crse_old), GetVecOfPtrs(vec_zeta_crse_new), 2);
     } else {
-        FillPatch(lev, time, *vec_zeta[lev], zeta_levs, zeta_bc(), bdy_zeta(),
+        FillPatch(lev, time, *vec_zeta[lev], GetVecOfPtrs(vec_zeta), zeta_bc(), bdy_zeta(),
                   knew, false,false, 0,know, dt2d, zeta_know, {}, {}, 2);
     }
 }

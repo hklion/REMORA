@@ -13,7 +13,6 @@ remora.check_cf_avgdown = 1
 amr.max_level        = 1
 amr.ref_ratio_vect   = 5 5 1
 amr.regrid_int       = -1
-remora.do_substep    = 1
 remora.coupling_type = "TwoWay"
 remora.refinement_indicators = nest
 remora.nest.max_level = 1
