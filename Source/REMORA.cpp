@@ -3353,9 +3353,8 @@ REMORA::check_cf_avgdown (int crse_lev)
     // left out of the velocity stencil's below. Without the stencil that check is the only
     // one, and is made whichever way they are handed back: as velocities it measures how far
     // the parent's transport is from the patch's.
-    const bool bar_avgdown = do_substep && cf_avgdown_bar;
-    const bool bar_transport = bar_avgdown && cf_avgdown_bar_transport;
-    if (bar_transport || (bar_avgdown && !cf_avgdown_stencil)) {
+    const bool bar_transport = cf_avgdown_bar && cf_avgdown_bar_transport;
+    if (bar_transport || (cf_avgdown_bar && !cf_avgdown_stencil)) {
         check_cf_avgdown_transport(crse_lev);
         if (!cf_avgdown_stencil) { return; }
     }

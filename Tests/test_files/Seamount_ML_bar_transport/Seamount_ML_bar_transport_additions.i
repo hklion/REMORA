@@ -14,7 +14,6 @@ remora.check_cf_avgdown = 1
 remora.cf_avgdown_stencil = 0
 remora.cf_avgdown_bar_transport = 1
 amr.regrid_int       = -1
-remora.do_substep    = 1
 remora.coupling_type = "TwoWay"
 remora.refinement_indicators = nest
 remora.nest.max_level = 1
