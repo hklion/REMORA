@@ -119,7 +119,9 @@ Tests/perf/perlmutter_phase1.sh -A m1234 -a gpu -r "new:HEAD" -G "1 4" -y -N -C 
 - With `-N`, `gpu_counts.txt` in the profiled run's directory holds kernel launches, API calls
   (synchronizations among them) and copies per step.
 - `-P file` patches AMReX in every source tree before building, and turns on
-  `tiny_profiler.per_rank_file`, which the patch has to provide.
+  `tiny_profiler.per_rank_file`, which the patch has to provide. `tiny_profiler_per_rank.patch`
+  does: each run writes `per_rank.csv` with every rank's calls and seconds in every routine,
+  which tells a rank that works from one that waits.
 - `particles` needs `-p`. A revision that predates an option ignores it and runs the base case,
   so compare old revisions only on cases whose options they have.
 
