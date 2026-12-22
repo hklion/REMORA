@@ -43,7 +43,7 @@ def upwelling_boxes(nx, ny, arch, n):
 
 def ccs_boxes(nx, ny, arch, n):
     if arch == "gpu":
-        return [(nx, ny)]
+        return [(nx, ny) if n == 1 else (nx // 2, ny // 2)]
     return [(21, 21) if n >= 128 else (21, 42) if n >= 64 else (42, 84)]
 
 
