@@ -209,6 +209,7 @@ REMORA::roll_2d_snapshot (Vector<std::unique_ptr<MultiFab>>& old_v,
                           Vector<std::unique_ptr<MultiFab>>& new_v,
                           int lev, const MultiFab& src, const MultiFab& like)
 {
+    BL_PROFILE("REMORA::roll_2d_snapshot()");
     if (int(old_v.size()) <= lev) { old_v.resize(lev+1); }
     if (int(new_v.size()) <= lev) { new_v.resize(lev+1); }
 

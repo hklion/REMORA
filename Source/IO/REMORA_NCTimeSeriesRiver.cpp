@@ -31,6 +31,7 @@ NCTimeSeriesRiver::NCTimeSeriesRiver (const amrex::Vector<std::string>& a_file_n
 }
 
 void NCTimeSeriesRiver::Initialize() {
+    BL_PROFILE("NCTimeSeriesRiver::Initialize()");
     // open file
     amrex::Print() << "Loading " << field_name << " from rivers NetCDF file(s)" << std::endl;
 

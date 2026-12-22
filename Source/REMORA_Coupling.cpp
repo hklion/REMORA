@@ -772,6 +772,7 @@ convert_driver_lane (int lev, MultiFab& mf, Real a, Real b)
 void
 REMORA::apply_atmospheric_states_on_level (int lev, const Vector<MultiFab*>& states)
 {
+    BL_PROFILE("REMORA::apply_atmospheric_states_on_level()");
 
     // Wind (m/s), eastward and northward at rho points: turned here onto the grid's axes,
     // which takes both components
@@ -1136,6 +1137,7 @@ REMORA::ApplyAtmosphericFluxesOnLevels (const Vector<Vector<MultiFab*>>& states,
 bool
 REMORA::apply_atmospheric_fluxes_on_level (int lev, const Vector<MultiFab*>& states)
 {
+    BL_PROFILE("REMORA::apply_atmospheric_fluxes_on_level()");
 
     if (states.size() <= AtmosFluxes::Evap ||
         states[AtmosFluxes::TauX] == nullptr ||

@@ -20,6 +20,7 @@ using namespace amrex;
 void
 REMORA::scale_rhs_by_area (int lev, MultiFab& mf, int dir, bool to_per_area)
 {
+    BL_PROFILE("REMORA::scale_rhs_by_area()");
     const int ioff = (dir == 0) ? 1 : 0;
     const int joff = (dir == 1) ? 1 : 0;
     const int ncomp = mf.nComp();

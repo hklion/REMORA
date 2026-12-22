@@ -677,6 +677,7 @@ REMORA::check_dry_box_nesting () const
 void
 REMORA::regrid (int lbase, Real time, bool initial)
 {
+    BL_PROFILE("REMORA::regrid()");
     AmrCore::regrid(lbase, time, initial);
     check_dry_box_nesting();
     fill_driver_fields_on_finer_levels();

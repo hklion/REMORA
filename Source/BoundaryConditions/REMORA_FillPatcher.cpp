@@ -59,6 +59,7 @@ void REMORAFillPatcher::Define (BoxArray const& fba, DistributionMapping const& 
                              int nghost, int nghost_set,
                              int ncomp, InterpBase* interp)
 {
+    BL_PROFILE("REMORAFillPatcher::Define()");
     AMREX_ALWAYS_ASSERT(nghost <= 0);
     AMREX_ALWAYS_ASSERT(nghost_set <= 0);
     AMREX_ALWAYS_ASSERT(nghost <= nghost_set);
@@ -233,6 +234,7 @@ void REMORAFillPatcher::BuildMask (BoxArray const& fba,
 void REMORAFillPatcher::RegisterCoarseData (Vector<MultiFab const*> const& crse_data,
                                          Vector<Real> const& crse_time)
 {
+    BL_PROFILE("REMORAFillPatcher::RegisterCoarseData()");
     AMREX_ALWAYS_ASSERT(crse_data.size() == 2); // old and new
     AMREX_ALWAYS_ASSERT(crse_time[1] >= crse_time[0]);
 

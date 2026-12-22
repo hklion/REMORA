@@ -28,6 +28,7 @@ REMORA::prob_coords (int lev) const
 void
 REMORA::init_analytic(int lev)
 {
+    BL_PROFILE("REMORA::init_analytic()");
     prob->init_analytic_prob(lev, geom[lev], solverChoice, *this, prob_coords(lev), *cons_new[lev], *xvel_new[lev], *yvel_new[lev]);
 
     set_grid_scale(lev);
@@ -52,6 +53,7 @@ REMORA::init_analytic(int lev)
 void
 REMORA::init_biology_ic (int lev)
 {
+    BL_PROFILE("REMORA::init_biology_ic()");
     if (nbio == 0) {
         return;
     }
@@ -100,6 +102,7 @@ REMORA::init_biology_ic (int lev)
 void
 REMORA::init_biology_ic_full_domain ()
 {
+    BL_PROFILE("REMORA::init_biology_ic_full_domain()");
     if (nbio == 0) {
         return;
     }
@@ -143,6 +146,7 @@ REMORA::init_biology_ic_full_domain ()
 void
 REMORA::init_beta_plane_coriolis (int lev)
 {
+    BL_PROFILE("REMORA::init_beta_plane_coriolis()");
     std::unique_ptr<MultiFab>& mf_fcor = vec_fcor[lev];
     auto geomdata  = Geom(lev).data();
 
@@ -180,6 +184,7 @@ REMORA::init_beta_plane_coriolis (int lev)
 void
 REMORA::set_zeta_average (int lev)
 {
+    BL_PROFILE("REMORA::set_zeta_average()");
     std::unique_ptr<MultiFab>& mf_zeta = vec_zeta[lev];
     std::unique_ptr<MultiFab>& mf_Zt_avg1  = vec_Zt_avg1[lev];
     for ( MFIter mfi(*cons_new[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi )
@@ -204,6 +209,7 @@ REMORA::set_zeta_average (int lev)
 void
 REMORA::set_2darrays (int lev)
 {
+    BL_PROFILE("REMORA::set_2darrays()");
     auto N = Geom(lev).Domain().size()[2]-1; // Number of vertical "levs" aka, NZ
 
     vec_ubar[lev]->setVal(zero);
@@ -267,6 +273,7 @@ REMORA::set_2darrays (int lev)
 void
 REMORA::init_gls_vmix (int lev, SolverChoice solver_choice)
 {
+    BL_PROFILE("REMORA::init_gls_vmix()");
     vec_tke[lev]->setVal(solver_choice.gls_Kmin);
     vec_gls[lev]->setVal(solver_choice.gls_Pmin);
     vec_Lscale[lev]->setVal(zero);
@@ -311,6 +318,7 @@ REMORA::init_gls_vmix (int lev, SolverChoice solver_choice)
  */
 void
 REMORA::init_clim_nudg_coeff (int lev) {
+    BL_PROFILE("REMORA::init_clim_nudg_coeff()");
     if (!needs_nudg_coeff()) { return; }
 
     // Fill nudging coefficients from constant values, then overwrite
@@ -390,6 +398,7 @@ REMORA::full_domain_dmap ()
 }
 
 void REMORA::allocate_bathymetry_grid_vars_full_domain () {
+    BL_PROFILE("REMORA::allocate_bathymetry_grid_vars_full_domain()");
     // Make fake boxArray that covers the whole domain on level 0
     BoxArray ba;
     ba.define(makeSlab(geom[0].Domain(),2,0));
@@ -434,6 +443,7 @@ void REMORA::allocate_bathymetry_grid_vars_full_domain () {
 void
 REMORA::init_bathymetry_full_domain_from_analytic ()
 {
+    BL_PROFILE("REMORA::init_bathymetry_full_domain_from_analytic()");
     // init_analytic_bathymetry needs to be able to handle the full number of grow cells that vec_h_full_domain has
     prob->init_analytic_bathymetry(hires_grid_level, Geom(hires_grid_level), solverChoice, *this, *vec_h_full_domain[hires_grid_level]);
     // Coarsen to fill levels below hires_grid_level, grow cells included. Mask-weighted, so a
@@ -446,6 +456,7 @@ REMORA::init_bathymetry_full_domain_from_analytic ()
 void
 REMORA::init_masks_full_domain_from_analytic ()
 {
+    BL_PROFILE("REMORA::init_masks_full_domain_from_analytic()");
     // init_analytic_masks has to be able to handle the full number of grow cells that
     // vec_mskr_full_domain has, and cannot reach for the per-level coordinate arrays, since
     // this MultiFab is not on grids[hires_grid_level].
@@ -462,6 +473,7 @@ REMORA::init_masks_full_domain_from_analytic ()
 }
 
 void REMORA::allocate_init_full_domain () {
+    BL_PROFILE("REMORA::allocate_init_full_domain()");
     // Make fake boxArray that covers the whole domain on level 0
     BoxArray ba;
     ba.define(geom[0].Domain());
@@ -515,6 +527,7 @@ void REMORA::allocate_init_full_domain () {
 void
 REMORA::init_full_domain_from_analytic ()
 {
+    BL_PROFILE("REMORA::init_full_domain_from_analytic()");
     const int lev = hires_init_level;
     const DistributionMapping& dm = vec_cons_full_domain[lev]->DistributionMap();
     const BoxArray& ba2d = vec_zeta_full_domain[lev]->boxArray();

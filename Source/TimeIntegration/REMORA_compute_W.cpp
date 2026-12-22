@@ -24,6 +24,7 @@ REMORA::compute_W (const Box& bx2d,
                    const Array4<Real const>& h,
                    const int N)
 {
+    BL_PROFILE("REMORA::compute_W()");
     ParallelFor(bx2d, [=] AMREX_GPU_DEVICE (int i, int j, int )
     {
         W(i,j,0) = zero;
@@ -74,6 +75,7 @@ void
 REMORA::compute_omega (int lev, MultiFab& mf_omega,
                        const MultiFab& mf_Huon, const MultiFab& mf_Hvom)
 {
+    BL_PROFILE("REMORA::compute_omega()");
     const int N = Geom(lev).Domain().size()[2]-1;
 
     // The first ghost column is computed only where both the output and the fluxes have it:
@@ -162,6 +164,7 @@ REMORA::compute_wvel (int lev, MultiFab& mf_w)
 void
 REMORA::compute_wvel (int lev, MultiFab& mf_w, const MultiFab& mf_omega)
 {
+    BL_PROFILE("REMORA::compute_wvel()");
     const int nz = Geom(lev).Domain().length(2);
     // The cubic stencil reaches three rho-levels in from each end
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(nz >= 3, "compute_wvel needs at least 3 vertical levels");
@@ -284,6 +287,7 @@ REMORA::update_wvel ()
 void
 REMORA::set_massflux_3d (int lev, MultiFab& mf_Huon, MultiFab& mf_Hvom)
 {
+    BL_PROFILE("REMORA::set_massflux_3d()");
 #ifdef _OPENMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif

@@ -242,6 +242,7 @@ LatLonRegrid::define (const std::string& file_name, const std::string& field_nam
                       const MultiFab& like, const Box& a_domain,
                       const LatLonRegridOptions& options, const std::string& context)
 {
+    BL_PROFILE("LatLonRegrid::define()");
     const SourceGrid g = find_source_grid(file_name, field_name, field_shape, options, context);
     lon_name = g.lon_name;
     lat_name = g.lat_name;

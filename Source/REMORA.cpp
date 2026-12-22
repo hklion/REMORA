@@ -1257,6 +1257,7 @@ REMORA::fill_vmix_ghosts (int lev)
 void
 REMORA::set_masks (int lev)
 {
+    BL_PROFILE("REMORA::set_masks()");
     // Ahead of the mask_type == none return as well: that branch still fills the masks, and
     // AverageDownTo still reads them, so its cached copies go stale here too.
     clear_avgdown_masks(lev);
@@ -1637,6 +1638,7 @@ REMORA::check_mask_consistency ()
 void
 REMORA::coarsen_bathymetry_with_grow_cells (int crse_lev)
 {
+    BL_PROFILE("REMORA::coarsen_bathymetry_with_grow_cells()");
     // The mask is indexed by the same local box number as the bathymetry, so the two have to
     // be distributed alike. full_domain_dmap is what makes that true; assert it here rather
     // than read another rank's box.
@@ -4077,6 +4079,7 @@ void
 REMORA::average_down_with_grow_cells (int crse_lev, Vector<std::unique_ptr<MultiFab>>& vec_mf,
                                       bool use_mask)
 {
+    BL_PROFILE("REMORA::average_down_with_grow_cells()");
     auto const& crsema = vec_mf[crse_lev]->arrays();
     auto const& finema = vec_mf[crse_lev+1]->const_arrays();
     auto ref_ratio_crse = refRatio(crse_lev);

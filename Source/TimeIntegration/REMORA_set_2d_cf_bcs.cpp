@@ -235,6 +235,7 @@ REMORA::cf_interface_flux_at (int lev, Real time, Vector<CFInterfaceFlux>& store
         return {c.u.get(), c.v.get()};
     }
 
+    BL_PROFILE("REMORA::cf_interface_flux_at()");
     // Forming the flux exchanges data between boxes, so it must not run inside a
     // BoxLocalLoops scope; callers there form it first, so that this call hits the cache
 #ifdef AMREX_USE_GPU
