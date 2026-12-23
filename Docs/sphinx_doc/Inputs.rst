@@ -500,6 +500,13 @@ Notes
 
 -  **amr.max_grid_size** at every level must be even
 
+-  With two-way coupling the boxes of a refined level must be whole numbers of parent cells, and
+   REMORA aborts if one is not. Set **amr.max_grid_size** at each refined level to a multiple of
+   its refinement ratio: at ratio 8, 312 rather than 310. For an even ratio that is not a power
+   of 2, such as 6, a multiple of the ratio can still give a box that cuts parent cells; one that
+   also divides the refined region evenly does not. Odd ratios need nothing, because AMReX cuts
+   those grids before refining them.
+
 -  **amr.blocking_factor** at every level must be a power of 2
 
 -  The blocking factor in the z-direction will be forced to a large value automatically, so

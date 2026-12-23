@@ -451,6 +451,12 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | removed_abort                   |          |                                                         |
 |                                 |          | lockstep driver, stops the run                          |
 +---------------------------------+----------+---------------------------------------------------------+
+| Seamount_ML_cut_parent\_        | 49 48 13 | with two-way coupling at ratio 4, a 30-cell             |
+| cells_abort                     |          |                                                         |
+|                                 |          | ``amr.max_grid_size``, which cuts through parent cells, |
+|                                 |          |                                                         |
+|                                 |          | stops the run                                           |
++---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_remake\_        | 20 60 10 | remaking levels 1 and 2 on smaller boxes that cover the |
 | subcycle                        |          |                                                         |
 |                                 |          | same cells leaves the answer bitwise unchanged; level 2 |

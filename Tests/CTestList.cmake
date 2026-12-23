@@ -1853,6 +1853,9 @@ endif()
 add_test_layout(DogboneAnalytic_maskring_mgs8 DogboneAnalytic_maskring "remora_exec"
                 "plt00010" "chk00010" "" "amr.max_grid_size=8")
 add_test_abort(DogboneAnalytic_split_column_abort "remora_exec" "Boxes must hold whole water columns")
+# So is a refined box that cuts through parent cells under two-way coupling.
+compose_test_input(Seamount_ML_cut_parent_cells_abort Seamount)
+add_test_abort(Seamount_ML_cut_parent_cells_abort "remora_exec" "covers only part of some parent cells")
 
 #=============================================================================
 # Performance tests
