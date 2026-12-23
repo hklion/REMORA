@@ -417,11 +417,11 @@ def table(a):
             first = first or t
             b = med.get((arch, cfg, CASES.get(case, {}).get("base"), v))
             fl = os.path.join(a.dir, case, f"{arch}_{cfg}_{v}_fcompare.log")
-            ans = "" if not os.path.exists(fl) else (
+            verdict = "" if not os.path.exists(fl) else (
                 "identical" if "AGREE" in open(fl).read() else "differ")
             print(f"{arch:4} {cfg:6} {case:12} {v:8} {len(ts):2} {t:9.2f} "
                   f"{min(ts):9.2f}-{max(ts):9.2f} {t / first:7.3f} "
-                  f"{(f'{t / b:7.3f}' if b else '      -')} {ans}")
+                  f"{(f'{t / b:7.3f}' if b else '      -')} {verdict}")
     if not a.top:
         return
     for (arch, cfg, case), by in sorted(runs.items()):
