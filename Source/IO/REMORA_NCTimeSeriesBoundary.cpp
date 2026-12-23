@@ -52,6 +52,7 @@ NCTimeSeriesBoundary::NCTimeSeriesBoundary (int a_lev, const amrex::Vector<amrex
 
 void NCTimeSeriesBoundary::Initialize()
 {
+    BL_PROFILE("NCTimeSeriesBoundary::Initialize()");
     // Initialize Fabs
     amrex::Arena* Arena_Used = amrex::The_Arena();
 #ifdef AMREX_USE_GPU

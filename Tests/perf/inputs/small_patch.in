@@ -1,0 +1,13 @@
+# Refined-level block for the upwsmallnest case of perlmutter_phase1.sh: a static level 1 at
+# ratio 4 over the middle quarter of the domain in x and y, two-way coupled and substepped.
+# The patch covers 1/16 of the domain, so level 1 has as many cells as level 0 and takes four
+# substeps, and a rank's boxes at the two levels are far apart. A regional nest with a small
+# high-ratio patch has this shape.
+amr.max_level      = 1
+amr.ref_ratio_vect = 4 4 1
+amr.regrid_int     = -1
+remora.coupling_type = "TwoWay"
+remora.refinement_indicators = nest
+remora.nest.max_level = 1
+remora.nest.in_box_lo = 15375. 30000.
+remora.nest.in_box_hi = 25625. 50000.

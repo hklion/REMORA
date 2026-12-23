@@ -734,6 +734,7 @@ REMORA::advance_2d (int lev,
     // This loop and the main one below read and write only each box's own data, so on GPU
     // they share one synchronization at either end unless the fluxes are exchanged or reset,
     // or the climatology is read, in between.
+    BL_PROFILE_VAR("REMORA::advance_2d()::flux",pflux);
     std::optional<BoxLocalLoops> box_local(std::in_place);
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
@@ -794,6 +795,8 @@ REMORA::advance_2d (int lev,
         });
     }
 
+    BL_PROFILE_VAR_STOP(pflux);
+
     // The loop above also computes each box's ghost faces of the fluxes from the ghost cells
     // of its inputs. On faces another box owns these match that box's values bit for bit,
     // so the exchange changes nothing, provided that
@@ -809,6 +812,7 @@ REMORA::advance_2d (int lev,
 #ifdef REMORA_USE_NETCDF
     clim_update = solverChoice.do_m2_clim_nudg;
 #endif
+    BL_PROFILE_VAR("REMORA::advance_2d()::flux_exchange",pfluxex);
     if (cf_flux || exchange_flux || clim_update) { box_local.reset(); }
     if (cf_flux) {
         // The fluxes are those of component krhs: the start of the fast step in a predictor,
@@ -828,6 +832,7 @@ REMORA::advance_2d (int lev,
     }
 #endif
     if (!box_local) { box_local.emplace(); }
+    BL_PROFILE_VAR_STOP(pfluxex);
 
     // The passes below each run over one box with a branch-free body: run-time choices
     // (time-stepping scheme, advection scheme, optional terms) are compile-time options,
@@ -902,6 +907,9 @@ REMORA::advance_2d (int lev,
     const bool is_periodic_in_x = geom[0].isPeriodic(0);
     const bool is_periodic_in_y = geom[0].isPeriodic(1);
 
+    // One region for the free-surface step and the momentum right-hand side and step: a tile
+    // of either takes some 10 us, so timing every tile would cost a visible share of it
+    BL_PROFILE_VAR("REMORA::advance_2d()::step",pstep);
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -1295,6 +1303,12 @@ REMORA::advance_2d (int lev,
             }
         });
     }
+
+    BL_PROFILE_VAR_STOP(pstep);
+
+    // The rest exchanges ghost cells and applies the boundary, coarse-fine and river
+    // conditions. On GPU it starts with the wait for the kernels launched above.
+    BL_PROFILE_VAR("REMORA::advance_2d()::fill",pfill);
     box_local.reset();
 
     // Don't do the FillPatch or rivers at the last truncated predictor step.
@@ -1605,6 +1619,7 @@ REMORA::fill_2d_from_parent (int lev, Real time, int knew, int know, Real dt2d,
                              const MultiFab& ubar_know, const MultiFab& vbar_know,
                              const MultiFab& zeta_know)
 {
+    BL_PROFILE("REMORA::fill_2d_from_parent()");
     // The last argument names the cf_2d_cache slot: within a parent step these fills
     // repeat for the same few (component, time) pairs
     FillPatch(lev, time, *vec_ubar[lev], GetVecOfPtrs(vec_ubar), ubar_bc(), bdy_ubar(),

@@ -31,6 +31,7 @@ void REMORA::readTracersParams ()
 void REMORA::initializeTracers ( ParGDBBase* a_gdb,
                               const Vector<std::unique_ptr<MultiFab>>& a_z_phys_nd )
 {
+    BL_PROFILE("REMORA::initializeTracers()");
     auto& namelist_unalloc( particleData.getNamesUnalloc() );
 
     for (auto it = namelist_unalloc.begin(); it != namelist_unalloc.end(); ++it) {
@@ -105,6 +106,7 @@ static bool advecting_species (const Vector<REMORAPC*>& a_species, int a_lev,
 void REMORA::store_particle_omega (int lev, const MultiFab& mf_W)
 {
     if (!m_use_tracer_particles && !m_use_hydro_particles) { return; }
+    BL_PROFILE("REMORA::store_particle_omega()");
 
     if (int(particle_omega_stored.size()) <= lev) {
         particle_omega_stored.resize(lev+1, 0);
@@ -152,6 +154,7 @@ void REMORA::store_particle_omega (int lev, const MultiFab& mf_W)
 void REMORA::evolveTracers (int a_lev, Real a_dt_lev)
 {
     if (!m_use_tracer_particles && !m_use_hydro_particles) { return; }
+    BL_PROFILE("REMORA::evolveTracers()");
 
     const Vector<REMORAPC*> species = particle_species(particleData, m_use_tracer_particles,
                                                        m_use_hydro_particles);

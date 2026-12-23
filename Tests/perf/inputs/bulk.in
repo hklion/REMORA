@@ -1,0 +1,6 @@
+# The surface forcing of fennel.in without the biology: the case to compare a Fennel run with.
+remora.nscalar     = 1
+remora.bulk_fluxes = true
+remora.surface_radiation_flux = 300.0
+remora.uwind = 5.0
+remora.vwind = 0.0

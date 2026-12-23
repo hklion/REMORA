@@ -189,6 +189,7 @@ NCTimeSeries::spatially_uniform () const
 }
 
 void NCTimeSeries::Initialize() {
+    BL_PROFILE("NCTimeSeries::Initialize()");
     // open file
     amrex::Print() << "Loading " << field_name << " from NetCDF file(s)" << std::endl;
 
@@ -542,6 +543,7 @@ NCTimeSeries::interpolate_records_in_time (amrex::MultiFab& dst, const amrex::Mu
                                            const amrex::MultiFab& after, double l_time,
                                            bool data_box_only)
 {
+    BL_PROFILE("NCTimeSeries::interpolate_records_in_time()");
     // Both differences are small, so Real holds them even when the times do not.
     const amrex::Real dt = static_cast<amrex::Real>(time_after - time_before);
     const amrex::Real time_since_before = static_cast<amrex::Real>(l_time - time_before);
@@ -590,6 +592,7 @@ NCTimeSeries::fill_finer_level (int lev, amrex::MultiFab& mf_to_fill_lev,
                                 const amrex::Vector<amrex::IntVect>& ref_ratio, double l_time,
                                 bool exchange_ghosts)
 {
+    BL_PROFILE("NCTimeSeries::fill_finer_level()");
     AMREX_ASSERT(lev > 0);
 
     amrex::Vector<amrex::BCRec> null_dom_bcs(1);

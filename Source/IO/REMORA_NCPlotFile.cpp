@@ -436,6 +436,7 @@ void REMORA::WriteNCPlotFile_which(int lev, MultiFab const* plotMF,
                                    bool write_header, bool write_grid, ncutils::NCFile &ncf,
                                    bool is_history, long long history_record)
 {
+    BL_PROFILE("REMORA::WriteNCPlotFile_which()");
     // Number of cells in this "domain" at this level
     std::vector<int> n_cells;
 

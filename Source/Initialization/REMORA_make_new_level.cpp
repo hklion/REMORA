@@ -836,6 +836,7 @@ void REMORA::init_masks (int lev, const BoxArray& ba, const DistributionMapping&
  */
 void REMORA::init_stuff (int lev, const BoxArray& ba, const DistributionMapping& dm)
 {
+    BL_PROFILE("REMORA::init_stuff()");
     // ********************************************************************************************
     // Initialize the boundary conditions
     // ********************************************************************************************
@@ -1159,6 +1160,7 @@ REMORA::ClearLevel (int lev)
 void
 REMORA::set_grid_scale (int lev)
 {
+    BL_PROFILE("REMORA::set_grid_scale()");
     // Even if we're using high-resolution grid initialization, don't set it up with average-down
     if (solverChoice.ic_type == IC_Type::analytic) {
         if (solverChoice.grid_scale_type == GridScaleType::constant) {
@@ -1287,6 +1289,7 @@ REMORA::set_grid_scale (int lev)
 void
 REMORA::set_derived_metrics (int lev)
 {
+    BL_PROFILE("REMORA::set_derived_metrics()");
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -1411,6 +1414,7 @@ REMORA::set_grid_coords_from_grid_scale (int lev) {
 void
 REMORA::set_grid_coords (int lev)
 {
+    BL_PROFILE("REMORA::set_grid_coords()");
     if (solverChoice.ic_type == IC_Type::analytic) {
         set_grid_coords_from_grid_scale(lev);
     } else if (lev == 0) {
@@ -1610,6 +1614,7 @@ REMORA::set_zeta_to_Ztavg (int lev, bool apply_eminusp)
 void
 REMORA::calculate_nodal_masks (int lev)
 {
+    BL_PROFILE("REMORA::calculate_nodal_masks()");
     for ( MFIter mfi(*vec_mskr[lev], TilingIfNotGPU()); mfi.isValid(); ++mfi )
     {
         Array4<const Real> const& mskr = vec_mskr[lev]->const_array(mfi);
@@ -1712,6 +1717,7 @@ void
 REMORA::remap_gls_state (int lev, Real time,
                         const Vector<std::unique_ptr<MultiFab>>& old_fine)
 {
+    BL_PROFILE("REMORA::remap_gls_state()");
     // The transfer without boundary conditions leaves ghosts beyond physical walls untouched.
     init_gls_vmix(lev, solverChoice);
 
@@ -1798,6 +1804,7 @@ void
 REMORA::remap_kpp_state (int lev, Real time,
                          const Vector<std::unique_ptr<MultiFab>>& old_fine)
 {
+    BL_PROFILE("REMORA::remap_kpp_state()");
     const auto fields = kpp_layer_fields();
     for (int n = 0; n < fields.size(); ++n) {
         auto& levels = *fields[n];

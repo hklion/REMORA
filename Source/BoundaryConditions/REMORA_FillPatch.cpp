@@ -893,6 +893,7 @@ REMORA::FillPatchBCs (int lev, Real time, MultiFab& mf_to_fill,
                       const MultiFab& mf_calc,
                       const bool enforce_periodicity)
 {
+    BL_PROFILE("REMORA::FillPatchBCs()");
     Box mf_box(mf_to_fill.boxArray()[0]);
 
     MultiFab* mask;

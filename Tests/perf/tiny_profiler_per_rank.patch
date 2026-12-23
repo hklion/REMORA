@@ -1,0 +1,99 @@
+diff --git a/Src/Base/AMReX_TinyProfiler.H b/Src/Base/AMReX_TinyProfiler.H
+index 4f8f0b94f..4d578fbdc 100644
+--- a/Src/Base/AMReX_TinyProfiler.H
++++ b/Src/Base/AMReX_TinyProfiler.H
+@@ -187,10 +187,12 @@ private:
+     static bool enabled;
+     static bool memprof_enabled;
+     static std::string output_file;
++    static std::string per_rank_file;
+ 
+     static std::string const& get_output_file ();
+     static void PrintStats (RegionStats& regstats, double dt_max,
+-                            std::ostream* os);
++                            std::ostream* os, std::ostream* per_rank_os = nullptr,
++                            std::string const& table = "main");
+     static void PrintMemStats (std::map<std::string, MemStat>& memstats,
+                                std::string const& memname, double dt_max,
+                                double t_final, std::ostream* os, bool only_local);
+diff --git a/Src/Base/AMReX_TinyProfiler.cpp b/Src/Base/AMReX_TinyProfiler.cpp
+index 249b694fc..691c5e48a 100644
+--- a/Src/Base/AMReX_TinyProfiler.cpp
++++ b/Src/Base/AMReX_TinyProfiler.cpp
+@@ -62,6 +62,7 @@ double TinyProfiler::print_threshold = 1.;
+ bool TinyProfiler::enabled = true;
+ bool TinyProfiler::memprof_enabled = true;
+ std::string TinyProfiler::output_file{"stdout"};
++std::string TinyProfiler::per_rank_file;
+ 
+ namespace {
+     constexpr char mainregion[] = "main";
+@@ -427,6 +428,10 @@ TinyProfiler::Initialize ()
+         pp.queryAdd("print_threshold", print_threshold);
+ 
+         pp.queryAdd("enabled", enabled);
++
++        // Optional CSV file with every rank's calls and times for each region
++        per_rank_file.clear();
++        pp.query("per_rank_file", per_rank_file);
+     }
+ 
+     // Re-arm the output-file read for this cycle and reset the cached value, so
+@@ -535,13 +540,25 @@ TinyProfiler::Finalize (bool bFlushing)
+         }
+     }
+ 
+-    PrintStats(lstatsmap[mainregion], dt_max, os);
++    // One file for the main table and those of the profile regions, told apart by "table"
++    std::ofstream per_rank_ofs;
++    if (ParallelDescriptor::IOProcessor() && !per_rank_file.empty()) {
++        per_rank_ofs.open(per_rank_file);
++        if (!per_rank_ofs.is_open()) {
++            amrex::Error("TinyProfiler failed to open "+per_rank_file);
++        }
++        per_rank_ofs << std::setprecision(10)
++                     << "region,rank,ncalls,inclusive_s,exclusive_s,table\n";
++    }
++
++    std::ostream* per_rank_os = per_rank_ofs.is_open() ? &per_rank_ofs : nullptr;
++    PrintStats(lstatsmap[mainregion], dt_max, os, per_rank_os, mainregion);
+     for (auto& kv : lstatsmap) {
+         if (kv.first != mainregion) {
+             if (os) {
+                 *os << "\n\nBEGIN REGION " << kv.first << "\n";
+             }
+-            PrintStats(kv.second, dt_max, os);
++            PrintStats(kv.second, dt_max, os, per_rank_os, kv.first);
+             if (os) {
+                 *os << "END REGION " << kv.first << "\n";
+             }
+@@ -617,7 +634,8 @@ TinyProfiler::DeregisterArena (std::map<std::string, MemStat>& memstats) noexcep
+ 
+ void
+ TinyProfiler::PrintStats (RegionStats& regstats, double dt_max,
+-                          std::ostream* os)
++                          std::ostream* os, std::ostream* per_rank_os,
++                          std::string const& table)
+ {
+     // make sure the set of profiled functions is the same on all processes
+     {
+@@ -692,6 +710,19 @@ TinyProfiler::PrintStats (RegionStats& regstats, double dt_max,
+                 regstats.contains(TimerKey{.name = regstat.first.name})) {
+                 pst.fname += "[sync]";
+             }
++            if (per_rank_os) {
++                // Quote the name, which can contain commas, as CSV does
++                std::string qname("\"");
++                for (char c : pst.fname) {
++                    if (c == '"') { qname += '"'; }
++                    qname += c;
++                }
++                qname += '"';
++                for (int i = 0; i < nprocs; ++i) {
++                    *per_rank_os << qname << ',' << i << ',' << ncalls[i] << ','
++                                 << dtdt[2*i] << ',' << dtdt[2*i+1] << ',' << table << '\n';
++                }
++            }
+             allprocstats.push_back(pst);
+             maxfnamelen = std::max(maxfnamelen, int(pst.fname.size()));
+             maxncalls = std::max(maxncalls, pst.nmax);

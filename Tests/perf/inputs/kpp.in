@@ -1,0 +1,8 @@
+# KPP vertical mixing with every default part on. Air colder than the water keeps the surface
+# buoyancy flux destabilizing, so the nonlocal transport works.
+remora.vertical_mixing_type = kpp
+remora.bulk_fluxes     = true
+remora.air_temperature = 5.0
+remora.uwind = 5.0
+remora.vwind = 0.0
+remora.Akv_bak = 1.0e-5

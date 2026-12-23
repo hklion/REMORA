@@ -95,6 +95,47 @@ does not build, submit, load modules or fetch: revisions are resolved from local
 `upstream/development` or `origin/development`), which may be older than the remotes, so
 the revisions it prints can differ from those a real run would build.
 
+## Named cases
+
+`-C "case ..."` runs cases of `cases.py` in place of the ones above;
+`python3 Tests/perf/cases.py list` describes them. They cover Upwelling with GLS at two sizes,
+a 168 x 336 x 20 grid, a small ratio-4 patch, a masked Gulf Stream-like nest with NetCDF
+forcing, boundary and climatology data (`make_jet_data.py` writes the files), and one option
+or feature at a time against a base case. For example, on 1 and 4 GPUs with a run for the
+routine shares and an Nsight Systems profile of each:
+
+```
+Tests/perf/perlmutter_phase1.sh -A m1234 -a gpu -r "new:HEAD" -G "1 4" -y -N -C "upwsmallnest dgyre"
+```
+
+- A run is timed from the start of step 11 to the end of the last step, by when its "Coarse
+  STEP" lines arrive, so revisions of any age compare, and start-up and the last plotfile are
+  left out. `-R` repeats (default 3) alternate the revisions; the table gives their median and
+  range.
+- Routine shares come from the TinyProfiler table of the steps after the first ten, or of the
+  whole run for a revision without that table, leaving out plotfile writes. With `-y` they come
+  from an extra GPU run with synchronized timers: without synchronization a GPU kernel's time
+  shows up wherever the code next waits.
+- With `-N`, `gpu_counts.txt` in the profiled run's directory holds kernel launches, API calls
+  (synchronizations among them) and copies per step.
+- `-P file` patches AMReX in every source tree before building, and turns on
+  `tiny_profiler.per_rank_file`, which the patch has to provide. `tiny_profiler_per_rank.patch`
+  does: each run writes `per_rank.csv` with every rank's calls and seconds in every routine,
+  which tells a rank that works from one that waits.
+- The `ccs` cases give every rank one box of the same size, so they run on CPU rank counts that
+  divide 168 x 336 into boxes of even size, such as `-c "16x1 32x4 126x1"`, and stop on others,
+  64 and 128 among them.
+- `particles` needs `-p`. A revision that predates an option ignores it and runs the base case,
+  so compare old revisions only on cases whose options they have.
+
+The same cases run on a workstation without the script:
+
+```
+python3 Tests/perf/cases.py run --work runs/ccs --arch cpu --cfg 4x1 --exe new=<remora_exec> \
+    --launch "mpirun -n {R}" --case ccs ccsfennel
+python3 Tests/perf/cases.py table runs/ccs --top 20
+```
+
 ## Size scan
 
 `-z "NXxNYxNZ ..."` adds one Upwelling case per grid size to both jobs, named
