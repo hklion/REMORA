@@ -244,6 +244,17 @@ REMORA::init_ref_ratios ()
            amrex::Abort();
        }
 
+       // With amr.no_box_split_dir set, AMReX divides max_grid_size by the ratio to split the
+       // refined grids in parent cells, and divides by zero if that leaves none.
+       for (int d = 0; d < 2; ++d) {
+           if (no_box_split_dir >= 0 && maxGridSize(lev+1)[d] < ref_ratio[lev][d]) {
+               amrex::Abort("amr.max_grid_size is " + std::to_string(maxGridSize(lev+1)[d])
+                            + " on level " + std::to_string(lev+1) + ", smaller than its refinement"
+                            " ratio, " + std::to_string(ref_ratio[lev][d]) + ". A box has to hold at"
+                            " least one parent cell.");
+           }
+       }
+
        cum_ref_ratio[0] *= ref_ratio[lev][0];
        cum_ref_ratio[1] *= ref_ratio[lev][1];
        cum_ref_ratios.push_back(cum_ref_ratio);

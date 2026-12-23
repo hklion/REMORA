@@ -413,6 +413,10 @@ List of Parameters
 |                                  |                  | number of vertical | z: the number of  |
 |                                  |                  | cells              | vertical cells    |
 +----------------------------------+------------------+--------------------+-------------------+
+| **amr.no_box_split_dir**         | direction in     | -1 (none), 0, 1,   | 2                 |
+|                                  | which boxes are  | or 2; see the      |                   |
+|                                  | never split      | notes for x and y  |                   |
++----------------------------------+------------------+--------------------+-------------------+
 | **amr.grid_eff**                 | grid             | Real > 0, < 1      | 0.7               |
 |                                  | efficiency at    |                    |                   |
 |                                  |                  |                    |                   |
@@ -486,8 +490,9 @@ Notes
 -  A box always holds whole water columns: the vertical sweeps (the implicit vertical
    mixing solves, the vertical integrals and the vertical grid itself) run down a box's own
    column. **amr.max_grid_size_z** therefore defaults to the number of vertical cells,
-   **remora.n_cell** in z, so a small **amr.max_grid_size** only cuts the domain in x and y,
-   and REMORA aborts at startup if a box is shorter than the column.
+   **remora.n_cell** in z, so a small **amr.max_grid_size** only cuts the domain in x and y.
+   With the default **amr.no_box_split_dir** AMReX never splits a box in z, whatever
+   **amr.max_grid_size_z** is. REMORA aborts at startup if a box is shorter than the column.
 
 -  **amr.regrid_int** is a single integer used at every level: each level
    below **amr.max_level** rebuilds the grids of the levels above it every
@@ -500,12 +505,16 @@ Notes
 
 -  **amr.max_grid_size** at every level must be even
 
--  With two-way coupling the boxes of a refined level must be whole numbers of parent cells, and
-   REMORA aborts if one is not. Set **amr.max_grid_size** at each refined level to a multiple of
-   its refinement ratio: at ratio 8, 312 rather than 310. For an even ratio that is not a power
-   of 2, such as 6, a multiple of the ratio can still give a box that cuts parent cells; one that
-   also divides the refined region evenly does not. Odd ratios need nothing, because AMReX cuts
-   those grids before refining them.
+-  **amr.no_box_split_dir** defaults to 2, as in ERF (AMReX's own default is -1). AMReX then
+   never splits a box in z, and in x and y it makes the boxes of a refined level whole numbers of
+   parent cells. An **amr.max_grid_size** that is not a multiple of the refinement ratio is in
+   effect rounded down to one, which can add a box: at ratio 8, 310 acts as 304, so 1240 cells
+   become five boxes rather than the four that 312 gives. A size smaller than the ratio is
+   refused.
+
+-  With two-way coupling REMORA aborts if a box of a refined level is not a whole number of
+   parent cells. That can happen with **amr.no_box_split_dir** = -1, or on a restart from a
+   checkpoint that has such boxes.
 
 -  **amr.blocking_factor** at every level must be a power of 2
 

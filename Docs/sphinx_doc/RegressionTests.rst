@@ -451,11 +451,15 @@ Unless noted otherwise, level 1 runs at half the level-0 step (``fixed_dt = 100`
 | removed_abort                   |          |                                                         |
 |                                 |          | lockstep driver, stops the run                          |
 +---------------------------------+----------+---------------------------------------------------------+
-| Seamount_ML_cut_parent\_        | 49 48 13 | with two-way coupling at ratio 4, a 30-cell             |
-| cells_abort                     |          |                                                         |
-|                                 |          | ``amr.max_grid_size``, which cuts through parent cells, |
+| Seamount_ML_whole_parent\_      | 49 48 13 | with two-way coupling at ratio 4, a 30-cell             |
+| cells                           |          |                                                         |
+|                                 |          | ``amr.max_grid_size`` gives bitwise the answer of large |
 |                                 |          |                                                         |
-|                                 |          | stops the run                                           |
+|                                 |          | boxes                                                   |
++---------------------------------+----------+---------------------------------------------------------+
+| Seamount_ML_cut_parent\_        | 49 48 13 | the same size with ``amr.no_box_split_dir = -1`` cuts   |
+| cells_abort                     |          |                                                         |
+|                                 |          | through parent cells, which stops the run               |
 +---------------------------------+----------+---------------------------------------------------------+
 | Channel_Test_3L_remake\_        | 20 60 10 | remaking levels 1 and 2 on smaller boxes that cover the |
 | subcycle                        |          |                                                         |

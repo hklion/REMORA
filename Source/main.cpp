@@ -51,6 +51,14 @@ void add_par () {
     pp.add("refine_grid_layout_y",1);
     pp.add("refine_grid_layout_z",0);
 
+    // Never split a box in z. Setting this at all also changes how AMReX splits boxes in x and
+    // y: it applies max_grid_size in parent cells and then refines, at every refinement ratio,
+    // so the boxes of a refined level are whole numbers of parent cells. With -1, the AMReX
+    // default, it splits after refining by an even ratio, and a box edge can cut a parent cell.
+    // ERF sets the same default.
+    int no_box_split_dir = 2;
+    pp.queryAdd("no_box_split_dir",no_box_split_dir);
+
     // n_proper is the minimum number of coarse cells between coarse-fine boundaries
     // between levels (ell and ell+1) and levels (ell-1 and ell).   We want this to be
     // greater than or equal to the stencil width (a function of spatial order) divided by

@@ -1853,8 +1853,15 @@ endif()
 add_test_layout(DogboneAnalytic_maskring_mgs8 DogboneAnalytic_maskring "remora_exec"
                 "plt00010" "chk00010" "" "amr.max_grid_size=8")
 add_test_abort(DogboneAnalytic_split_column_abort "remora_exec" "Boxes must hold whole water columns")
-# So is a refined box that cuts through parent cells under two-way coupling.
-compose_test_input(Seamount_ML_cut_parent_cells_abort Seamount)
+# A refined level's boxes are whole numbers of parent cells even when amr.max_grid_size is not a
+# multiple of the ratio, so the answer is bitwise that of large boxes.
+compose_test_input(Seamount_ML_whole_parent_cells Seamount)
+add_test_layout(Seamount_ML_whole_parent_cells Seamount_ML_whole_parent_cells "remora_exec"
+                "plt00003" "none" "amr.max_grid_size=1024" "amr.max_grid_size=30")
+# With AMReX's own default for amr.no_box_split_dir, the same size cuts through parent cells,
+# which is refused.
+compose_test_input_from_file(Seamount_ML_cut_parent_cells_abort
+    ${CMAKE_CURRENT_BINARY_DIR}/test_files/Seamount_ML_whole_parent_cells/Seamount_ML_whole_parent_cells.i)
 add_test_abort(Seamount_ML_cut_parent_cells_abort "remora_exec" "covers only part of some parent cells")
 
 #=============================================================================

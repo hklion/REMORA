@@ -35,8 +35,9 @@ void check_full_columns (int lev, const BoxArray& ba, const Geometry& geom)
  * Under two-way coupling a refined level's boxes have to be whole numbers of parent cells. The
  * average down fills each parent cell from a single box, and would take the rest of a parent
  * cell cut by a box edge from ghost cells that may be unset or absent. The flux register's
- * FineAdd cannot take such a box on a GPU either. AMReX applies amr.max_grid_size after refining
- * by an even ratio, so it can make these cuts.
+ * FineAdd cannot take such a box on a GPU either. The default amr.no_box_split_dir keeps AMReX
+ * from making one; a run with it set to -1, or a restart from the checkpoint of one, can still
+ * have them.
  *
  * @param[in   ] lev    level the boxes are for
  * @param[in   ] ba     BoxArray for the level
@@ -49,11 +50,11 @@ void check_whole_parent_cells (int lev, const BoxArray& ba, const IntVect& ratio
             amrex::Abort("Level " + std::to_string(lev) + " has a box of "
                          + std::to_string(ba[i].length(0)) + " x " + std::to_string(ba[i].length(1))
                          + " cells that covers only part of some parent cells. With two-way coupling"
-                         " boxes must be whole numbers of parent cells: set amr.max_grid_size (or"
-                         " amr.max_grid_size_x/y) for this level to a multiple of its refinement"
-                         " ratio, " + std::to_string(ratio[0]) + " in x and "
-                         + std::to_string(ratio[1]) + " in y. If the ratio is not a power of 2, the"
-                         " size may also have to divide the refined region evenly.");
+                         " boxes must be whole numbers of parent cells: leave amr.no_box_split_dir at"
+                         " its default of 2, or set amr.max_grid_size (or amr.max_grid_size_x/y) for"
+                         " this level to a multiple of its refinement ratio, "
+                         + std::to_string(ratio[0]) + " in x and " + std::to_string(ratio[1])
+                         + " in y. A restart keeps the checkpoint's boxes.");
         }
     }
 }

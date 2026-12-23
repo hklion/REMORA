@@ -77,3 +77,5 @@ remora.tnu2_salt              = 5.0
 
 # A box half the column tall
 amr.max_grid_size_z = 8
+# The default, 2, never splits a box in z
+amr.no_box_split_dir = -1
