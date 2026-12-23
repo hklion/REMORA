@@ -556,7 +556,8 @@ Notes
       ``remora.check_cf_avgdown = 1`` recomputes the average the way ROMS does after every
       average-down and aborts if they differ by more than ``remora.check_cf_tol`` (relative,
       the tolerance ``remora.check_cf_metrics`` also uses). It needs an odd ratio and
-      ``remora.cf_avgdown_stencil``. Where land lies under part of the stencil, the average
+      ``remora.cf_avgdown_stencil``, except for the transport check described under
+      ``remora.cf_avgdown_bar_transport``. Where land lies under part of the stencil, the average
       is over its wet fine faces, as in ROMS, and the check covers that too.
 
    -  **remora.cf_avgdown_volume_weighted** (default 0) averages the fine tracers onto the
@@ -605,6 +606,27 @@ Notes
 
    -  **remora.cf_avgdown_bar** (default 1) hands the fine level's depth-averaged momentum
       (``ubar``, ``vbar``) back to the parent under two-way coupling, as ``fine2coarse`` does.
+
+   -  **remora.cf_avgdown_bar_transport** (default 0), with ``remora.cf_avgdown_bar``, hands
+      ``ubar`` and ``vbar`` back as the fine level's barotropic transport rather than its mean
+      velocity. Each parent face the fine level covers takes the sum of ``ubar*D*on_u``
+      (``vbar*D*om_v``) over the fine faces that tile it, ``D = h + Zt_avg1`` averaged to the
+      face, divided by its own ``D*on_u`` (``D*om_v``), so the parent's next barotropic step
+      starts from the transport the patch carried. A mean of the fine velocities gives it a
+      different transport wherever its face depth is not the mean of the fine face depths
+      under it: over a steep slope, or with ``remora.hires_grid_level``, where the parent's
+      ``h`` is the mean of the fine ``h`` over a cell, not along a face. On the seamount's
+      flank at ratio 4 the two differ by up to 20%. Land needs no special case: a dry fine
+      face carries no transport, and a parent land face takes zero. With
+      ``remora.cf_avgdown_stencil`` the transport is smoothed along the face normal over the
+      wet faces and summed along the face; only without the stencil does the parent carry
+      exactly the patch's transport. The 3D velocities are still averaged as velocities.
+      This departs from ROMS, whose ``fine2coarse2d`` averages ``ubar`` and ``vbar`` as
+      velocities (``AreaAvg = .FALSE.``), so it is off by default.
+      ``remora.check_cf_avgdown = 1`` checks the parent's transport against the fine one
+      after every average-down, at any ratio, and aborts if they differ by more than
+      ``remora.check_cf_tol``. Without the stencil it does so with this option off too, which
+      measures how far the velocity hand-back is from the patch's transport.
 
    -  **remora.cf_set_2d_bcs** (default 1) is the schedule for imposing the interface
       condition inside the barotropic loop: 0 never, 1 every fast step (ROMS's ``u2dbc_im``),

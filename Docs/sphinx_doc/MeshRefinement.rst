@@ -413,6 +413,14 @@ runtime option, ``remora.cf_*``, listed with its default and its cost under Mesh
 (Re)gridding in the Inputs section. The defaults match ROMS and are not exactly volume
 conserving; the conservative setting is given there.
 
+ROMS hands ``ubar`` and ``vbar`` back to the parent as a mean of the fine velocities, which the
+parent's next barotropic step multiplies by its own face depth. Where that depth is not the mean
+of the fine face depths under it, over a steep slope or under ``remora.hires_grid_level``, the
+parent then carries a different transport under the patch than the patch does.
+``remora.cf_avgdown_bar_transport = 1`` hands back the fine transport instead, divided by the
+parent's own face depth and length, so the two agree; it departs from ROMS and is off by
+default.
+
 .. _sec:fillghost:
 
 Filling Ghost Values

@@ -2864,6 +2864,7 @@ REMORA::ReadParameters ()
         amrex::Abort("remora.cf_flux_trend needs remora.cf_set_2d_bcs = 1 or remora.cf_impose_flux = 1");
     }
     pp.queryAdd("cf_avgdown_bar", cf_avgdown_bar);
+    pp.queryAdd("cf_avgdown_bar_transport", cf_avgdown_bar_transport);
     pp.queryAdd("cf_fill_all_kcomp", cf_fill_all_kcomp);
     pp.queryAdd("cf_time_interp_zeta", cf_time_interp_zeta);
     pp.queryAdd("cf_2d_fill_cache", cf_2d_fill_cache);
@@ -3339,11 +3340,25 @@ REMORA::check_cf_metrics (int crse_lev)
  * ROMS refines only by odd ratios, where the stencil tiles the coarse cell; this check is
  * defined only for those, and only with remora.cf_avgdown_stencil.
  *
+ * With remora.cf_avgdown_bar_transport, ubar and vbar are checked by
+ * check_cf_avgdown_transport instead, which needs neither. Without the stencil, that is the
+ * only check made, with or without cf_avgdown_bar_transport.
+ *
  * @param[in   ] crse_lev  coarse side of the interface
  */
 void
 REMORA::check_cf_avgdown (int crse_lev)
 {
+    // ubar and vbar handed back as transport have their own check, at any ratio, and are
+    // left out of the velocity stencil's below. Without the stencil that check is the only
+    // one, and is made whichever way they are handed back: as velocities it measures how far
+    // the parent's transport is from the patch's.
+    const bool bar_transport = cf_avgdown_bar && cf_avgdown_bar_transport;
+    if (bar_transport || (cf_avgdown_bar && !cf_avgdown_stencil)) {
+        check_cf_avgdown_transport(crse_lev);
+        if (!cf_avgdown_stencil) { return; }
+    }
+
     const int flev = crse_lev + 1;
     const IntVect ratio = refRatio(crse_lev);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ratio[0] % 2 == 1 && ratio[1] % 2 == 1,
@@ -3364,6 +3379,7 @@ REMORA::check_cf_avgdown (int crse_lev)
         pairs.push_back({vec_ubar[flev].get(), vec_ubar[crse_lev].get(), 0, 2});
         pairs.push_back({vec_vbar[flev].get(), vec_vbar[crse_lev].get(), 1, 2});
     }
+    if (bar_transport) { pairs.resize(2); }
 
     Real worst = zero, scale = zero;
     for (const auto& pr : pairs) {
@@ -3742,8 +3758,11 @@ REMORA::AverageDownTo (int crse_lev)
         }
 
         // With the stencil, masked and weighted as the 3D velocities are, which is what ROMS's
-        // fine2coarse2d does with umask_full and vmask_full. Without it, unmasked.
-        if (cf_avgdown_stencil) {
+        // fine2coarse2d does with umask_full and vmask_full. Without it, unmasked. Or, with
+        // cf_avgdown_bar_transport, as the fine level's transport (average_down_bar_transport).
+        if (cf_avgdown_bar_transport) {
+            average_down_bar_transport(crse_lev);
+        } else if (cf_avgdown_stencil) {
             MultiFab ub_sm, vb_sm, ub_w, vb_w;
             smoothed_faces(*vec_ubar[flev], ub_sm, ub_w, *vec_msku[flev], 0, 2, geom[flev],
                            bar_exchanged, refRatio(crse_lev)[0]);
@@ -3787,6 +3806,332 @@ REMORA::AverageDownTo (int crse_lev)
     if (check_cf_avgdown_flag) { check_cf_avgdown(crse_lev); }
 
     stretch_transform(crse_lev);
+}
+
+namespace {
+/** \brief The area of each face of a level, its length times the water depth h + Zt_avg1
+ *         averaged from the cells either side, in the expression and operand order advance_2d
+ *         forms DUon and DVom with (Zt_avg1 standing for zeta).
+ *
+ * The depth is exchanged first: Zt_avg1 has just been averaged down on a parent, and the valid
+ * face on a box's low edge reads the cell before it, which another box may own. Ghost cells the
+ * exchange does not reach, outside the level, keep h + Zt_avg1 as stored. Ghost cells and faces
+ * along the normal only: the tangential ones are not read, and need not hold anything finite.
+ *
+ * @param[in   ] zt        Zt_avg1
+ * @param[in   ] h         bathymetry (component 0)
+ * @param[in   ] metric    vec_metric_u or vec_metric_v
+ * @param[in   ] len_comp  MetricU::on_u or MetricV::om_v
+ * @param[in   ] ba        the face layout (ubar's or vbar's)
+ * @param[in   ] geom      geometry of the level
+ * @param[in   ] dir       face normal direction
+ * @param[in   ] ngrow     ghost faces along dir to fill
+ * @param[out  ] A         defined here, one component, ngrow ghost faces along dir
+ */
+void face_area (const amrex::MultiFab& zt, const amrex::MultiFab& h,
+                const amrex::MultiFab& metric, int len_comp, const amrex::BoxArray& ba,
+                const amrex::Geometry& geom, int dir, int ngrow, amrex::MultiFab& A)
+{
+    using namespace amrex;
+    AMREX_ALWAYS_ASSERT(metric.nGrow(dir) >= ngrow && zt.nGrow(dir) >= ngrow + 1 &&
+                        h.nGrow(dir) >= ngrow + 1);
+    const int di = (dir == 0) ? 1 : 0;
+    const int dj = (dir == 1) ? 1 : 0;
+    IntVect ngA(0);
+    ngA[dir] = ngrow;
+    IntVect ngD(0);
+    ngD[dir] = ngrow + 1;
+
+    MultiFab D(zt.boxArray(), zt.DistributionMap(), 1, ngD);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for (MFIter mfi(D, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const Array4<Real      > d = D.array(mfi);
+        const Array4<Real const> z = zt.const_array(mfi);
+        const Array4<Real const> b = h.const_array(mfi);
+        ParallelFor(mfi.growntilebox(ngD), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
+        {
+            d(i,j,k) = z(i,j,k) + b(i,j,k);
+        });
+    }
+    D.FillBoundary(geom.periodicity());
+
+    A.define(ba, zt.DistributionMap(), 1, ngA);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for (MFIter mfi(A, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const Array4<Real      > a   = A.array(mfi);
+        const Array4<Real const> len = metric.const_array(mfi, len_comp);
+        const Array4<Real const> d   = D.const_array(mfi);
+        ParallelFor(mfi.growntilebox(ngA), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
+        {
+            a(i,j,k) = Real(0.5) * len(i,j,0) * (d(i,j,k) + d(i-di,j-dj,k));
+        });
+    }
+}
+} // namespace
+
+/**
+ * The barotropic transport through each face of lev: ubar (dir 0) or vbar (dir 1), components
+ * 0 and 1, times the face area (face_area) and the face's mask, so a land face carries none.
+ * It is the flux advance_2d forms as DUon and DVom, with Zt_avg1 for zeta: set_zeta_to_Ztavg
+ * sets zeta to it before the next barotropic step, and update_massflux_3d has just set ubar and
+ * vbar to DU_avg1 and DV_avg1 over the face area from the same depth. On the parent it is
+ * therefore the flux its next barotropic step starts from, and on the patch the one it carried.
+ *
+ * @param[in   ] lev    level
+ * @param[in   ] dir    face normal direction, 0 for ubar, 1 for vbar
+ * @param[out  ] T      defined here, on ubar's or vbar's layout with ngrow ghost faces along dir
+ *                      only, two components
+ * @param[in   ] ngrow  ghost faces along dir to fill; at most ubar's and vbar's
+ */
+void
+REMORA::bar_face_transport (int lev, int dir, MultiFab& T, int ngrow)
+{
+    const MultiFab& bar = (dir == 0) ? *vec_ubar[lev] : *vec_vbar[lev];
+    const MultiFab& msk = (dir == 0) ? *vec_msku[lev] : *vec_mskv[lev];
+    AMREX_ALWAYS_ASSERT(bar.nGrow(dir) >= ngrow && msk.nGrow(dir) >= ngrow);
+    MultiFab A;
+    face_area(*vec_Zt_avg1[lev], *vec_h[lev],
+              (dir == 0) ? *vec_metric_u[lev] : *vec_metric_v[lev],
+              (dir == 0) ? int(MetricU::on_u) : int(MetricV::om_v),
+              bar.boxArray(), geom[lev], dir, ngrow, A);
+
+    T.define(bar.boxArray(), bar.DistributionMap(), 2, A.nGrowVect());
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+    for (MFIter mfi(T, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        const Array4<Real      > t = T.array(mfi);
+        const Array4<Real const> b = bar.const_array(mfi);
+        const Array4<Real const> m = msk.const_array(mfi);
+        const Array4<Real const> a = A.const_array(mfi);
+        ParallelFor(mfi.growntilebox(A.nGrowVect()), 2,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
+        {
+            t(i,j,k,n) = b(i,j,k,n) * a(i,j,k) * amrex::min(Real(1.0), m(i,j,0));
+        });
+    }
+}
+
+/**
+ * Hand ubar and vbar (components 0 and 1) back to crse_lev as the fine level's transport rather
+ * than its mean velocity (remora.cf_avgdown_bar_transport). Each parent face covered by the
+ * finer level takes the sum of the fine transports through the fine faces that tile it
+ * (bar_face_transport), divided by its own face length and depth, so its next barotropic step
+ * (advance_2d's DUon and DVom) carries the patch's transport through it. A mean of the fine
+ * velocities does not, wherever the parent's face depth differs from the mean depth of the fine
+ * faces under it: over a steep slope, or with remora.hires_grid_level, where the parent's h
+ * is the mean of the fine h over a cell rather than along a face.
+ *
+ * Land is handled by the transport itself: a dry fine face carries none, so a parent face with
+ * land under part of it takes only what its wet fine faces carry, and a parent land face
+ * takes zero. With cf_avgdown_stencil the transport is first smoothed along the face normal
+ * over the wet faces, as smooth_faces_along does with the velocity (faces in series carry the
+ * same flow, so a dry one among them says nothing about it), and then summed along the face
+ * (faces side by side add up). The parent's transport then matches the smoothed fine
+ * transport, not the fine transport through its own plane, so only cf_avgdown_stencil = 0
+ * hands the patch's transport back exactly.
+ *
+ * Deliberately not ROMS: fine2coarse2d averages ubar and vbar as velocities (AreaAvg =
+ * .FALSE.).
+ *
+ * @param[in   ] crse_lev  level to average down to
+ */
+void
+REMORA::average_down_bar_transport (int crse_lev)
+{
+    BL_PROFILE("REMORA::average_down_bar_transport()");
+    const int flev = crse_lev + 1;
+    const IntVect ratio = refRatio(crse_lev);
+
+    for (int dir = 0; dir < 2; ++dir) {
+        const int tdir = 1 - dir;
+        const int rn = ratio[dir];
+        const int rt = ratio[tdir];
+        const int half = cf_avgdown_stencil ? amrex::max(1, (rn - 1) / 2) : 0;
+        const MultiFab& fmsk = (dir == 0) ? *vec_msku[flev] : *vec_mskv[flev];
+        const MultiFab& cmsk = (dir == 0) ? *vec_msku[crse_lev] : *vec_mskv[crse_lev];
+        MultiFab& bar_c = (dir == 0) ? *vec_ubar[crse_lev] : *vec_vbar[crse_lev];
+
+        MultiFab Tf;
+        bar_face_transport(flev, dir, Tf, half);
+        MultiFab sm, wgt;
+        const MultiFab* src = &Tf;
+        if (cf_avgdown_stencil) {
+            // Not exchanged: the ghost faces Tf has along the normal were formed from ubar's
+            // and vbar's, which on another box's faces may be out of date.
+            smoothed_faces(Tf, sm, wgt, fmsk, dir, 2, geom[flev], false, rn);
+            src = &sm;
+        }
+
+        // The sum over the fine faces tiling each coarse face, on the coarsened fine layout,
+        // with a third component marking the faces it writes
+        const BoxArray cba = amrex::coarsen(src->boxArray(), ratio);
+        MultiFab ctmp(cba, src->DistributionMap(), 3, 0);
+        const int rx = ratio[0], ry = ratio[1];
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(ctmp, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+            const Array4<Real      > c = ctmp.array(mfi);
+            const Array4<Real const> f = src->const_array(mfi);
+            ParallelFor(mfi.tilebox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
+            {
+                Real s0 = Real(0.0), s1 = Real(0.0);
+                for (int t = 0; t < rt; ++t) {
+                    const int fi = rx*i + ((dir == 1) ? t : 0);
+                    const int fj = ry*j + ((dir == 0) ? t : 0);
+                    s0 += f(fi,fj,k,0);
+                    s1 += f(fi,fj,k,1);
+                }
+                c(i,j,k,0) = s0;
+                c(i,j,k,1) = s1;
+                c(i,j,k,2) = Real(1.0);
+            });
+        }
+
+        // Onto the parent's layout; faces the finer level does not cover stay unmarked. With
+        // periodicity, as average_down_masked copies faces, so both images of a face on a
+        // periodic seam are written.
+        MultiFab Tc(bar_c.boxArray(), bar_c.DistributionMap(), 3, 0);
+        Tc.setVal(zero);
+        Tc.ParallelCopy(ctmp, 0, 0, 3, IntVect(0), IntVect(0), geom[crse_lev].periodicity());
+
+        // Divided by the parent's own face area, from its just-averaged Zt_avg1
+        MultiFab Ac;
+        face_area(*vec_Zt_avg1[crse_lev], *vec_h[crse_lev],
+                  (dir == 0) ? *vec_metric_u[crse_lev] : *vec_metric_v[crse_lev],
+                  (dir == 0) ? int(MetricU::on_u) : int(MetricV::om_v),
+                  bar_c.boxArray(), geom[crse_lev], dir, 0, Ac);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(bar_c, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+            const Array4<Real      > b  = bar_c.array(mfi);
+            const Array4<Real const> tc = Tc.const_array(mfi);
+            const Array4<Real const> cm = cmsk.const_array(mfi);
+            const Array4<Real const> a  = Ac.const_array(mfi);
+            ParallelFor(mfi.tilebox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
+            {
+                if (tc(i,j,k,2) < Real(0.5)) { return; }
+                // A wet parent face has a positive area unless its free surface has fallen
+                // below the bottom: zero then, as on land, rather than divide by it.
+                const bool wet = cm(i,j,0) > Real(0.0) && a(i,j,k) > Real(0.0);
+                // An optimized CPU build may evaluate the divisions on faces that skip them too,
+                // with zeros loaded in place of their values; the floor keeps them valid there.
+                const Real area = amrex::max(a(i,j,k), std::numeric_limits<Real>::min());
+                b(i,j,k,0) = wet ? tc(i,j,k,0) / area : Real(0.0);
+                b(i,j,k,1) = wet ? tc(i,j,k,1) / area : Real(0.0);
+            });
+        }
+        // Before this direction's temporaries go
+        Gpu::streamSynchronize();
+    }
+}
+
+/**
+ * Check what average_down_bar_transport promises (remora.cf_avgdown_bar_transport): on each
+ * parent face between two covered cells, ubar (vbar) times the parent's own face length and depth
+ * equals the sum of the fine transports through the fine faces tiling it -- smoothed along the
+ * normal over the wet faces first with remora.cf_avgdown_stencil, in a single pass here rather
+ * than average_down_bar_transport's two -- to check_cf_tol relative to the largest. Components
+ * 0 and 1. Any refinement ratio. check_cf_avgdown also runs it without the stencil when ubar
+ * and vbar are handed back as velocities, which is how the regression tests show that those do
+ * not keep the patch's transport over a slope.
+ *
+ * @param[in   ] crse_lev  coarse side of the interface
+ */
+void
+REMORA::check_cf_avgdown_transport (int crse_lev)
+{
+    const int flev = crse_lev + 1;
+    const IntVect ratio = refRatio(crse_lev);
+
+    MultiFab covered;
+    build_covered_mask(crse_lev, covered);
+
+    Real worst = zero, scale = zero;
+    for (int dir = 0; dir < 2; ++dir) {
+        const int rn = ratio[dir];
+        const int rt = ratio[1-dir];
+        const int half = cf_avgdown_stencil ? amrex::max(1, (rn - 1) / 2) : 0;
+        const MultiFab& fmsk = (dir == 0) ? *vec_msku[flev] : *vec_mskv[flev];
+        const MultiFab& cmsk = (dir == 0) ? *vec_msku_crse_on_fine[crse_lev]
+                                          : *vec_mskv_crse_on_fine[crse_lev];
+
+        // The parent's transport, on the coarsened fine layout
+        MultiFab Tc;
+        bar_face_transport(crse_lev, dir, Tc, 0);
+        MultiFab Tf;
+        bar_face_transport(flev, dir, Tf, half);
+        Tf.FillBoundary(geom[flev].periodicity());
+
+        const BoxArray cba = amrex::coarsen(Tf.boxArray(), ratio);
+        const DistributionMapping& dm = Tf.DistributionMap();
+        MultiFab got(cba, dm, 2, 0);
+        got.ParallelCopy(Tc, 0, 0, 2, IntVect(0), IntVect(0), geom[crse_lev].periodicity());
+        MultiFab cov(amrex::convert(cba, IntVect(0)), dm, 1, 1);
+        cov.setVal(zero);
+        cov.ParallelCopy(covered, 0, 0, 1, IntVect(1), IntVect(1), geom[crse_lev].periodicity());
+
+        const int di = (dir == 0) ? 1 : 0;
+        const int dj = (dir == 1) ? 1 : 0;
+        const int rx = ratio[0], ry = ratio[1];
+        for (MFIter mfi(got, TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        for (int n = 0; n < 2; ++n) {
+            Array4<Real const> const& g  = got.const_array(mfi);
+            Array4<Real const> const& c  = cov.const_array(mfi);
+            Array4<Real const> const& f  = Tf.const_array(mfi);
+            Array4<Real const> const& fm = fmsk.const_array(mfi);
+            Array4<Real const> const& cm = cmsk.const_array(mfi);
+            ReduceOps<ReduceOpMax, ReduceOpMax> reduce_op;
+            ReduceData<Real, Real> reduce_data(reduce_op);
+            reduce_op.eval(mfi.tilebox(), reduce_data,
+            [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Real, Real>
+            {
+                if (c(i,j,0) < Real(0.5) || c(i-di,j-dj,0) < Real(0.5)) {
+                    return {Real(0.0), Real(0.0)};
+                }
+                Real ref = Real(0.0);
+                for (int t = 0; t < rt; ++t) {
+                    // The fine face in the coarse face's plane, and its neighbours along the
+                    // normal within half
+                    const int fi = rx*i + dj*t;
+                    const int fj = ry*j + di*t;
+                    Real sum = Real(0.0), cnt = Real(0.0);
+                    for (int a = -half; a <= half; ++a) {
+                        const Real w = amrex::min(Real(1.0), fm(fi+a*di,fj+a*dj,0));
+                        sum += f(fi+a*di,fj+a*dj,k,n) * w;
+                        cnt += w;
+                    }
+                    ref += (half == 0) ? f(fi,fj,k,n)
+                         : ((cnt > Real(0.0)) ? sum / amrex::max(cnt, Real(1.0))
+                                              : f(fi,fj,k,n));
+                }
+                ref *= amrex::min(Real(1.0), cm(i,j,0));
+                return {amrex::Math::abs(g(i,j,k,n) - ref), amrex::Math::abs(ref)};
+            });
+            auto const& hv = reduce_data.value(reduce_op);
+            worst = amrex::max(worst, amrex::get<0>(hv));
+            scale = amrex::max(scale, amrex::get<1>(hv));
+        }}
+    }
+    ParallelDescriptor::ReduceRealMax(worst);
+    ParallelDescriptor::ReduceRealMax(scale);
+    // A fine level at rest carries no transport to compare
+    if (scale == zero) { return; }
+    const Real rel = worst / scale;
+
+    amrex::Print() << "CF average-down transport, levels " << crse_lev << "/" << flev
+                   << ": max difference from the fine transport " << worst
+                   << " m3/s, relative " << rel << std::endl;
+
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel < check_cf_tol,
+        "REMORA::check_cf_avgdown_transport: the parent's barotropic transport under the "
+        "patch differs from the fine level's");
 }
 
 /**

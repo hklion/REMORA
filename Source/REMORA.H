@@ -1013,6 +1013,15 @@ public:
     void check_cf_metrics (int crse_lev);
     /** \brief abort unless the fine-to-coarse velocity average matches ROMS's fine2coarse */
     void check_cf_avgdown (int crse_lev);
+    /** \brief abort unless the parent's barotropic transport under the patch matches the
+     *         fine level's (remora.cf_avgdown_bar_transport) */
+    void check_cf_avgdown_transport (int crse_lev);
+    /** \brief barotropic transport through each face of lev, ubar or vbar times the face
+     *         length and the depth h + Zt_avg1, the way advance_2d forms DUon and DVom */
+    void bar_face_transport (int lev, int dir, amrex::MultiFab& T, int ngrow);
+    /** \brief hand ubar and vbar back to crse_lev as the fine level's transport divided by
+     *         the parent's own face depth and length (remora.cf_avgdown_bar_transport) */
+    void average_down_bar_transport (int crse_lev);
     void check_plot_nodal_z (const amrex::Vector<const amrex::MultiFab*>& nd,
                              const amrex::Vector<amrex::Geometry>& g);
 
@@ -2428,6 +2437,16 @@ private:
      *  later. */
     int cf_set_2d_bcs = 1;
     int cf_avgdown_bar = 1;
+    /** \brief with cf_avgdown_bar, hand ubar and vbar back as the fine level's barotropic
+     *         transport rather than its mean velocity: each covered parent face takes the sum
+     *         of the fine faces' ubar*D*on_u (vbar*D*om_v) over it, divided by its own D*on_u
+     *         (D*om_v), with D = h + Zt_avg1. The parent's next barotropic step then starts
+     *         from the patch's transport, which a velocity mean does not give it where the
+     *         parent's face depth is not the mean of the fine face depths under it, as over a
+     *         steep slope. With cf_avgdown_stencil the transport, not the velocity, is
+     *         smoothed along the face normal, and the tangential pass sums it. Off by default:
+     *         ROMS's fine2coarse2d averages ubar as a velocity. */
+    int cf_avgdown_bar_transport = 0;
     /** \brief write every leapfrog record of the coarse-fine ghost band, as put_refine2d does
      *         when it sets zeta(:,:,1:3) and Zt_avg1 to one value; without it those records go
      *         a whole parent step stale. On by default. Roundoff on the ROMS-matched deck,
