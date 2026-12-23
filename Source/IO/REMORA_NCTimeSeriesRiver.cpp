@@ -242,5 +242,7 @@ void NCTimeSeriesRiver::read_in_at_time (amrex::FArrayBox* fab_dat, int itime) {
             dat_array(r,0,k) = tmp_array(r,0,0);
         });
     }
+    // Wait for the kernel, which reads NC_fab, before NC_fab is freed at return
+    amrex::Gpu::streamSynchronize();
 }
 #endif // REMORA_USE_NETCDF
